@@ -636,11 +636,28 @@ async function fetchCoinGeckoMarket(limit = 50) {
 // la granularité des bougies (30min/4h/4j) est décidée par CoinGecko selon `days`.
 const CANDLE_DAYS_BY_TIMEFRAME = { '1H': 1, '1J': 7, '1S': 90, '1M': 180 };
 
+// Identifiant CoinGecko (ex. 'bitcoin', 'usd-coin', 'polygon-ecosystem-token').
+// Avant le 09/12/2026, une crypto inconnue repondait 500 « Erreur serveur »
+// et refaisait l'appel CoinGecko a CHAQUE requete (rien n'etait garde) :
+// de quoi user le quota partage (429 -> prix differes pour tout le monde).
+// Format controle avant tout appel, et « inconnue » gardee 10 minutes.
+const COIN_ID_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+const CRYPTO_INCONNUE = Object.freeze({ inconnue: true });
+const DUREE_CRYPTO_INCONNUE_MS = 10 * 60_000;
+async function lireCrypto(cle, ttlMs, charger) {
+  const garde = geckoCache.lire(cle);
+  if (garde) return garde.data;
+  const data = await charger();
+  geckoCache.ecrire(cle, data, data === CRYPTO_INCONNUE ? DUREE_CRYPTO_INCONNUE_MS : ttlMs);
+  return data;
+}
+
 async function fetchCoinOhlc(cgId, timeframe) {
-  return cachedFetch(`ohlc:${cgId}:${timeframe}`, 60_000, async () => {
+  return lireCrypto(`ohlc:${cgId}:${timeframe}`, 60_000, async () => {
     const days = CANDLE_DAYS_BY_TIMEFRAME[timeframe] || 7;
     const url = `https://api.coingecko.com/api/v3/coins/${cgId}/ohlc?vs_currency=usd&days=${days}`;
     const response = await upstreamFetch(url, { headers: coingeckoHeaders() });
+    if (response.status === 404) return CRYPTO_INCONNUE;
     if (!response.ok) throw new Error(`CoinGecko OHLC error ${response.status}`);
     const raw = await response.json(); // [ [time, open, high, low, close], ... ]
     return raw.map(([time, o, h, l, c]) => ({ time, o, h, l, c }));
@@ -648,12 +665,13 @@ async function fetchCoinOhlc(cgId, timeframe) {
 }
 
 async function fetchCoinDetail(cgId) {
-  return cachedFetch(`coin:${cgId}`, 120_000, () => fetchCoinDetailUncached(cgId));
+  return lireCrypto(`coin:${cgId}`, 120_000, () => fetchCoinDetailUncached(cgId));
 }
 
 async function fetchCoinDetailUncached(cgId) {
   const url = `https://api.coingecko.com/api/v3/coins/${cgId}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`;
   const response = await upstreamFetch(url, { headers: coingeckoHeaders() });
+  if (response.status === 404) return CRYPTO_INCONNUE;
   if (!response.ok) throw new Error(`CoinGecko coin error ${response.status}`);
   const d = await response.json();
   const md = d.market_data || {};
@@ -798,7 +816,9 @@ router.get('/coin/:cgId', async (req, res) => {
     // (clé de cache + URL CoinGecko) : un id contenant des caractères
     // spéciaux ne peut plus polluer le cache ni sortir du segment d'URL
     // prévu. Pour les ids normaux (ex. 'ethereum'), c'est une no-op.
+    if (!COIN_ID_RE.test(req.params.cgId)) return res.status(400).json({ success: false, error: 'Identifiant de crypto invalide.' });
     const coin = await fetchCoinDetail(encodeURIComponent(req.params.cgId));
+    if (coin === CRYPTO_INCONNUE) return res.status(404).json({ success: false, error: 'Crypto inconnue.' });
     res.json({ success: true, coin });
   } catch (error) {
     console.error('Wallet route error:', erreurPourJournal(error));
@@ -813,10 +833,12 @@ router.get('/coin/:cgId/candles', async (req, res) => {
     // chaque fois une entree en memoire et un nouvel appel CoinGecko, de
     // quoi epuiser le quota (429) et faire passer tout le monde en prix
     // differes. Valeur inconnue = graphique 1J, comme avant.
+    if (!COIN_ID_RE.test(req.params.cgId)) return res.status(400).json({ success: false, error: 'Identifiant de crypto invalide.' });
     const demande = String(req.query.timeframe || '1J').toUpperCase();
     const timeframe = Object.prototype.hasOwnProperty.call(CANDLE_DAYS_BY_TIMEFRAME, demande) ? demande : '1J';
     // Même encodage que /coin/:cgId (voir commentaire là-bas).
     const candles = await fetchCoinOhlc(encodeURIComponent(req.params.cgId), timeframe);
+    if (candles === CRYPTO_INCONNUE) return res.status(404).json({ success: false, error: 'Crypto inconnue.' });
     res.json({ success: true, candles });
   } catch (error) {
     console.error('Wallet route error:', erreurPourJournal(error));
