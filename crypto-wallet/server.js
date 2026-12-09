@@ -124,7 +124,12 @@ app.use(rateLimit({
   legacyHeaders: false,
   // Les images NFT ont leur propre limite (routes/wallet.js) : une galerie
   // bien remplie ne doit pas epuiser le quota de l'app (prix, envois...).
-  skip: (req) => req.path === '/wallet/nft/image-proxy',
+  // La diffusion des transactions signees a aussi la sienne (30 / 15 min) :
+  // avant le 09/12/2026, le rafraichissement des prix (30 requetes / 15 min
+  // par onglet) et la navigation epuisaient ce quota global et l'ENVOI etait
+  // refuse (429) au moment de payer (test/routes.diffusion-limite-globale.test.js).
+  skip: (req) => req.path === '/wallet/nft/image-proxy'
+    || /^\/wallet\/tx\/broadcast(-solana|-bitcoin)?\/?$/i.test(req.path),
 }));
 
 // Sécurité HTTP minimale pour le développement
