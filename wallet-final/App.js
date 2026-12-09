@@ -69,6 +69,7 @@ import { montantRapideVente } from './lib/venteMontant';
 import { maxSolEnvoyableTexte } from './lib/loyerSolana';
 import { actusCrypto } from './lib/actusCrypto';
 import { montantActivite } from './lib/montantActivite';
+import { creerSuiviDemandes } from './lib/derniereDemande';
 import { nettoyerImport } from './lib/donneesImport';
 import { adresseLeurre } from './lib/leurreDetresse';
 import { estimationAchat } from './lib/estimationAchat';
@@ -2699,7 +2700,12 @@ function AppContent({ themeMode, changeTheme }) {
     return () => { trackers.forEach((stop) => stop()); };
   }, [walletAddr]);
 
+  // Une reponse d'un reseau ou d'un compte quitte entre-temps n'ecrase plus
+  // les soldes affiches (lib/derniereDemande.js).
+  const portfolioDemandesRef = useRef(null);
+  if (!portfolioDemandesRef.current) portfolioDemandesRef.current = creerSuiviDemandes();
   const refreshPortfolio = useCallback(async (selectedNetwork = network) => {
+    const estActuelle = portfolioDemandesRef.current.nouvelle();
     if (!walletAddr) return;
     // Mode détresse : ne JAMAIS récupérer le vrai solde, sinon il finirait
     // par écraser le zéro affiché (rafraîchissement périodique, changement
@@ -2708,6 +2714,7 @@ function AppContent({ themeMode, changeTheme }) {
     try {
       const nativeSymbol = { bsc: 'BNB', polygon: 'MATIC' }[selectedNetwork] || 'ETH';
       const nativeBalance = await localWallet.getNativeBalance(walletAddr, selectedNetwork);
+      if (!estActuelle()) return;
       setWalletBalance(nativeBalance);
       noteBalance(`${walletAddr}:${selectedNetwork}:${nativeSymbol}`, nativeSymbol, nativeBalance, NETWORK_INFO[selectedNetwork]?.label);
       setTokens(prev => ({
@@ -2720,6 +2727,7 @@ function AppContent({ themeMode, changeTheme }) {
       await Promise.all(tokenSymbols.map(async (sym) => {
         try {
           const balance = await localWallet.getErc20Balance(walletAddr, sym, selectedNetwork);
+          if (!estActuelle()) return;
           erc20Balances[sym] = parseFloat(balance);
           noteBalance(`${walletAddr}:${selectedNetwork}:${sym}`, sym, balance, NETWORK_INFO[selectedNetwork]?.label);
           setTokens(prev => ({
@@ -2734,15 +2742,18 @@ function AppContent({ themeMode, changeTheme }) {
       // Solde récupéré avec succès (au moins la partie native) — on n'est
       // plus hors-ligne, et on met à jour le cache pour la prochaine fois
       // que le réseau manquera.
+      if (!estActuelle()) return;
       setIsOffline(false);
       setPortfolioIsCached(false);
       savePortfolioCache(walletAddr, selectedNetwork, { nativeSymbol, nativeBalance, erc20Balances });
     } catch (err) {
       console.warn('refreshPortfolio error', err.message);
+      if (!estActuelle()) return;
       // Échec réseau (pas juste une erreur applicative) : bascule sur le
       // dernier solde connu en cache plutôt que de laisser l'écran figé sur
       // d'anciennes valeurs sans le signaler.
       const cached = await loadPortfolioCache(walletAddr, selectedNetwork);
+      if (!estActuelle()) return;
       if (cached) {
         setWalletBalance(cached.nativeBalance);
         setTokens(prev => {
@@ -2804,7 +2815,10 @@ function AppContent({ themeMode, changeTheme }) {
 
   // Historique — données publiques de la blockchain (Etherscan), aucune clé
   // impliquée. Chargé à la demande, à l'ouverture de la modale "Activité".
+  const historiqueDemandesRef = useRef(null);
+  if (!historiqueDemandesRef.current) historiqueDemandesRef.current = creerSuiviDemandes();
   const fetchHistory = useCallback(async () => {
+    const estActuelle = historiqueDemandesRef.current.nouvelle();
     if (!walletAddr) return;
     setHistoryLoading(true);
     setHistoryError(false);
@@ -2814,6 +2828,8 @@ function AppContent({ themeMode, changeTheme }) {
         headers: API_HEADERS,
         timeout: 20000,
       });
+      // Historique d'un reseau ou d'un compte quitte entre-temps : ignore.
+      if (!estActuelle()) return;
       if (res.data?.success) {
         setHistoryItems(res.data.items);
       } else {
@@ -2822,11 +2838,12 @@ function AppContent({ themeMode, changeTheme }) {
       }
     } catch (err) {
       console.warn('fetchHistory error', err.message);
+      if (!estActuelle()) return;
       // null et non [] : un échec n'est pas un historique vide.
       setHistoryItems(null);
       setHistoryError(true);
     } finally {
-      setHistoryLoading(false);
+      if (estActuelle()) setHistoryLoading(false);
     }
   }, [walletAddr, network]);
 
@@ -4261,17 +4278,24 @@ function AppContent({ themeMode, changeTheme }) {
     // seuls l'adresse du contrat et les métadonnées le sont.
   }, [customTokens, customTokensLoaded]);
 
+  // Soldes des jetons ajoutes : seule la derniere lecture compte (compte
+  // change entre-temps), et un jeton ajoute ou retire pendant la lecture
+  // n'est plus perdu ni remis dans la liste.
+  const jetonsDemandesRef = useRef(null);
+  if (!jetonsDemandesRef.current) jetonsDemandesRef.current = creerSuiviDemandes();
   const refreshCustomTokenBalances = useCallback(async () => {
+    const estActuelle = jetonsDemandesRef.current.nouvelle();
     if (!walletAddr || !customTokens.length) return;
-    const updated = await Promise.all(customTokens.map(async (t) => {
+    const cleJeton = (t) => `${t.network}:${String(t.address).toLowerCase()}`;
+    const soldes = new Map();
+    await Promise.all(customTokens.map(async (t) => {
       try {
         const info = await localWallet.getCustomTokenInfo(t.address, walletAddr, t.network);
-        return { ...t, balance: info.balance };
-      } catch {
-        return t;
-      }
+        soldes.set(cleJeton(t), info.balance);
+      } catch { /* solde precedent garde */ }
     }));
-    setCustomTokens(updated);
+    if (!estActuelle()) return;
+    setCustomTokens(prev => prev.map(t => (soldes.has(cleJeton(t)) ? { ...t, balance: soldes.get(cleJeton(t)) } : t)));
   }, [walletAddr, customTokens]);
 
   const addCustomToken = useCallback(async (contractAddress) => {
