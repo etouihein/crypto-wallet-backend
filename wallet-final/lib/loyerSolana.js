@@ -59,10 +59,32 @@ function verifierLoyerSolana({ soldeLamports, montantLamports, loyerMinLamports,
   return null;
 }
 
+// Staking (09/12/2026) : un stake qui viderait le wallet (ou le laisserait
+// sous son minimum) etait accepte par l'app. Soit le reseau le refusait avec
+// un message incomprehensible, soit il passait en laissant 0 SOL : le wallet
+// ne pouvait alors plus payer les frais pour DESACTIVER puis RETIRER ce stake
+// (SOL bloque tant qu'on n'a pas rachete du SOL). On exige donc qu'il reste
+// le minimum du compte + les frais de ces deux operations.
+// montantLamports : SOL delegue ; loyerStakeLamports : reserve du compte de
+// stake (rendue au retrait). Renvoie null si c'est bon, sinon un message clair.
+function verifierReserveStake({ soldeLamports, montantLamports, loyerStakeLamports, loyerMinLamports }) {
+  const solde = Number(soldeLamports);
+  const montant = Number(montantLamports);
+  const loyerStake = Number(loyerStakeLamports) > 0 ? Number(loyerStakeLamports) : 0;
+  const loyer = Number(loyerMinLamports) > 0 ? Number(loyerMinLamports) : LOYER_MIN_DEFAUT_LAMPORTS;
+  const aGarder = loyer + 2 * FRAIS_SIGNATURE_LAMPORTS;
+  const reste = solde - montant - loyerStake - FRAIS_SIGNATURE_LAMPORTS;
+  if (reste >= aGarder) return null;
+  const max = solde - loyerStake - FRAIS_SIGNATURE_LAMPORTS - aGarder;
+  if (max <= 0) return `Fonds SOL insuffisants : il faut garder ${enSol(aGarder)} SOL sur le wallet pour pouvoir retirer ce stake plus tard.`;
+  return `Garde au moins ${enSol(aGarder)} SOL sur ton wallet pour payer plus tard la désactivation et le retrait de ce stake. Stake au maximum ${enSol(Math.floor(max / 1000) * 1000)} SOL.`; // arrondi vers le bas : le maximum affiche passe toujours
+}
+
 module.exports = {
   FRAIS_SIGNATURE_LAMPORTS,
   LOYER_MIN_DEFAUT_LAMPORTS,
   maxSolEnvoyableLamports,
   maxSolEnvoyableTexte,
   verifierLoyerSolana,
+  verifierReserveStake,
 };
