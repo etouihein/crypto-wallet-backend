@@ -36,12 +36,34 @@ function creerCache({ max = 1000, maintenant = () => Date.now() } = {}) {
     }
   }
 
-  async function obtenir(cle, ttlMs, charger) {
+  // Demandes simultanees regroupees (09/12/2026) : tant qu'un chargement de
+  // `cle` est en cours, les autres demandes attendent CE chargement au lieu
+  // d'en lancer un nouveau. Avant, a chaque expiration (prix du marche toutes
+  // les 30 s), chaque requete arrivee pendant le rechargement faisait son
+  // propre appel a CoinGecko -> quota epuise (429) pour tout le monde.
+  // `ttlMs` peut etre une fonction (valeur -> duree), ex. crypto inconnue.
+  // Un echec n'est jamais garde : il est transmis aux demandes en attente.
+  const enCours = new Map(); // cle -> promesse du chargement
+
+  function obtenir(cle, ttlMs, charger) {
     const hit = lire(cle);
-    if (hit) return hit.data;
-    const data = await charger();
-    ecrire(cle, data, ttlMs);
-    return data;
+    if (hit) return Promise.resolve(hit.data);
+    const deja = enCours.get(cle);
+    if (deja) return deja;
+    const promesse = (async () => {
+      // laisse enCours.set() ci-dessous se faire AVANT le chargement : sinon
+      // une exception immediate de charger() laisserait la cle bloquee.
+      await null;
+      try {
+        const data = await charger();
+        ecrire(cle, data, typeof ttlMs === 'function' ? ttlMs(data) : ttlMs);
+        return data;
+      } finally {
+        enCours.delete(cle);
+      }
+    })();
+    enCours.set(cle, promesse);
+    return promesse;
   }
 
   return { obtenir, lire, ecrire, taille: () => entrees.size };

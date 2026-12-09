@@ -644,12 +644,9 @@ const CANDLE_DAYS_BY_TIMEFRAME = { '1H': 1, '1J': 7, '1S': 90, '1M': 180 };
 const COIN_ID_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const CRYPTO_INCONNUE = Object.freeze({ inconnue: true });
 const DUREE_CRYPTO_INCONNUE_MS = 10 * 60_000;
+// (demandes simultanees regroupees par le cache : un seul appel CoinGecko)
 async function lireCrypto(cle, ttlMs, charger) {
-  const garde = geckoCache.lire(cle);
-  if (garde) return garde.data;
-  const data = await charger();
-  geckoCache.ecrire(cle, data, data === CRYPTO_INCONNUE ? DUREE_CRYPTO_INCONNUE_MS : ttlMs);
-  return data;
+  return geckoCache.obtenir(cle, (data) => (data === CRYPTO_INCONNUE ? DUREE_CRYPTO_INCONNUE_MS : ttlMs), charger);
 }
 
 async function fetchCoinOhlc(cgId, timeframe) {
