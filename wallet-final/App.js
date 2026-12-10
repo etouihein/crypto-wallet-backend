@@ -71,6 +71,7 @@ import { adresseEvmDepuisTexte } from './lib/adresseQr';
 import { normalizeDecimalInput, lienExterneSur, montantVersTexte, montantEnUnites, decimalesEnvoi } from './lib/saisie';
 import { montantRapideVente } from './lib/venteMontant';
 import { maxSolEnvoyableTexte } from './lib/loyerSolana';
+import { risqueDestinationSolana } from './lib/destinationSolana';
 import { actusCrypto } from './lib/actusCrypto';
 import { montantActivite } from './lib/montantActivite';
 import { creerSuiviDemandes } from './lib/derniereDemande';
@@ -5697,8 +5698,12 @@ function AppContent({ themeMode, changeTheme }) {
       }
       const solBal = parseFloat(solanaBalance || '0');
       if (amt > solBal) { showAlert('Solde insuffisant', `Tu as ${solBal.toFixed(6)} SOL`); return; }
+      // Destination = jeton, programme ou adresse sans cle ? (lib/destinationSolana.js)
+      // Avant le 10/12/2026 : aucun avertissement, SOL perdus. Message (texte) ou false.
+      let risqueDest = null;
+      try { risqueDest = risqueDestinationSolana(await localWallet.getSolanaDestinationInfo(sendAddress)); } catch { /* RPC indisponible : on ne bloque pas l'envoi */ }
       setSendNetworkLocked('solana');
-      setSendDestIsContract(false);
+      setSendDestIsContract(risqueDest || false);
       setSendStep('confirm');
       setSendFeeEstimate({ feeNative: '0.000005', nativeSymbol: 'SOL', approximate: true, tiers: null });
       setSendFeeLoading(false);
@@ -7308,9 +7313,9 @@ function AppContent({ themeMode, changeTheme }) {
                 <Text style={{ fontWeight: '800' }}>{sendAddress.slice(-6)}</Text>
               </Text>
             </View>
-            {sendDestIsContract && (
+            {!!sendDestIsContract && (
               <View style={[st.warning_box, { borderColor: T.red }]}>
-                <Text style={st.warning_txt}>⚠️ Cette destination est un CONTRAT, pas un portefeuille. Envoyer des fonds directement à un contrat les perd en général définitivement — annule si tu voulais envoyer à une personne.</Text>
+                <Text style={st.warning_txt}>{typeof sendDestIsContract === 'string' ? sendDestIsContract : '⚠️ Cette destination est un CONTRAT, pas un portefeuille. Envoyer des fonds directement à un contrat les perd en général définitivement — annule si tu voulais envoyer à une personne.'}</Text>
               </View>
             )}
             {sendToken === 'BTC' && (

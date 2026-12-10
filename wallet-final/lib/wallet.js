@@ -481,6 +481,17 @@ function isValidSolanaAddress(address) {
   try { new PublicKey(address); return true; } catch { return false; }
 }
 
+// Lecture seule (10/12/2026) : ce qu'est l'adresse de destination d'un envoi
+// de SOL, pour prevenir si ce n'est pas un portefeuille (lib/destinationSolana.js).
+async function getSolanaDestinationInfo(address) {
+  const cle = new PublicKey(address);
+  const info = await getSolanaConnection().getAccountInfo(cle);
+  return {
+    surCourbe: PublicKey.isOnCurve(cle.toBytes()),
+    compte: info ? { owner: info.owner.toBase58(), executable: !!info.executable } : null,
+  };
+}
+
 async function getSolanaBalance(address) {
   const lamports = await getSolanaConnection().getBalance(new PublicKey(address));
   return (lamports / 1_000_000_000).toString();
@@ -956,6 +967,7 @@ module.exports = {
   getSolanaAddress,
   isValidSolanaAddress,
   getSolanaBalance,
+  getSolanaDestinationInfo,
   getSolanaTxStatus,
   signSolanaTransferTx,
   getSolanaValidators,
