@@ -64,6 +64,7 @@ import { humanizeTxError, diffusionIncertaine } from './lib/txErrors';
 import { MESSAGE_DEMANDE_OCCUPEE, nouvelleDemandeAcceptee } from './lib/demandeUnique';
 import { DARK_THEME, LIGHT_THEME, ThemeContext, useTheme } from './lib/theme';
 import { prixCibleEnUsd } from './lib/prixCible';
+import { adresseEvmDepuisTexte } from './lib/adresseQr';
 import { normalizeDecimalInput, lienExterneSur, montantVersTexte, montantEnUnites, decimalesEnvoi } from './lib/saisie';
 import { montantRapideVente } from './lib/venteMontant';
 import { maxSolEnvoyableTexte } from './lib/loyerSolana';
@@ -4452,11 +4453,20 @@ function AppContent({ themeMode, changeTheme }) {
       handleWcConnect(trimmed);
       return;
     }
-    // Gère une adresse brute 0x... ou un URI "ethereum:0x...".
-    const evmMatch = trimmed.match(/0x[a-fA-F0-9]{40}/);
-    if (evmMatch) {
-      setSendAddress(evmMatch[0]);
+    // Gère une adresse brute 0x... ou un URI "ethereum:0x..." (EIP-681).
+    // Demande de paiement en jeton (ethereum:<contrat>/transfer?address=<dest>) :
+    // le destinataire est le paramètre address, PAS le contrat du jeton (avant
+    // le 10/12/2026, l'envoi partait vers le contrat : fonds perdus).
+    if (/^ethereum:/i.test(trimmed) || /0x[a-fA-F0-9]{40}/.test(trimmed)) {
+      const lu = adresseEvmDepuisTexte(trimmed);
+      if (!lu) { showToast('QR de paiement non reconnu — saisis l\'adresse à la main', 'error'); return; }
+      setSendAddress(lu.adresse);
       setShowQrScanner(false);
+      if (lu.chainId && lu.chainId !== activeNetwork.chainId) {
+        showToast(`Ce QR demande un paiement sur un autre réseau (chainId ${lu.chainId}) que celui affiché : vérifie le réseau avant d'envoyer.`, 'error', null, 6000);
+      } else if (lu.contratJeton) {
+        showToast('Demande de paiement en jeton : destinataire repris. Choisis le bon jeton et vérifie le montant.', 'info', null, 5000);
+      }
       return;
     }
     // Ce même scanner sert aussi à l'envoi Solana/Bitcoin (le champ adresse
@@ -4475,14 +4485,14 @@ function AppContent({ themeMode, changeTheme }) {
       return;
     }
     showToast('QR non reconnu', 'error');
-  }, [showToast, handleWcConnect]);
+  }, [showToast, handleWcConnect, activeNetwork.chainId]);
 
   const pasteAddressFromClipboard = useCallback(async () => {
     try {
       const text = await Clipboard.getStringAsync();
-      const match = (text || '').match(/0x[a-fA-F0-9]{40}/);
-      if (match) {
-        setSendAddress(match[0]);
+      const lu = adresseEvmDepuisTexte(text || '');
+      if (lu) {
+        setSendAddress(lu.adresse);
         // Phase 6 (audit M4) : avertissement systématique — un malware
         // "clipper" peut remplacer l'adresse copiée par celle d'un
         // attaquant ; seul l'utilisateur peut vérifier ce qu'il a copié.
