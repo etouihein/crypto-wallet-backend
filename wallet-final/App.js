@@ -62,6 +62,8 @@ import { translate as i18nTranslate, SUPPORTED_LOCALES, INTL_LOCALE_TAG, detectD
 import { DESIGN_TOKENS } from './lib/designTokens';
 import { humanizeTxError, diffusionIncertaine } from './lib/txErrors';
 import { MESSAGE_DEMANDE_OCCUPEE, nouvelleDemandeAcceptee } from './lib/demandeUnique';
+// Donnee d'un site qui n'est pas du texte : avertissement au lieu d'un plantage.
+import { texteAffichable, messageASignerLisible } from './lib/donneeAffichable';
 import { DARK_THEME, LIGHT_THEME, ThemeContext, useTheme } from './lib/theme';
 import { prixCibleEnUsd } from './lib/prixCible';
 import { adresseEvmDepuisTexte } from './lib/adresseQr';
@@ -8271,8 +8273,8 @@ function AppContent({ themeMode, changeTheme }) {
     const activeSimResult = method === 'eth_sendTransaction' ? wcSimResult : typedDataSim;
     if (method === 'personal_sign' || method === 'eth_sign') {
       const hex = method === 'personal_sign' ? reqParams[0] : reqParams[1];
-      let text = hex;
-      try { text = ethers.utils.toUtf8String(hex); } catch { /* reste en hex si pas de l'UTF-8 valide */ }
+      // UTF-8 lisible, sinon tel quel ; un objet n'est plus affiche brut (plantage).
+      const text = messageASignerLisible(hex);
       detail = <Text style={{ color: T.text, fontSize: 14 }}>{text}</Text>;
     } else if (isTypedData) {
       title = 'Signature de données typées';
@@ -8289,11 +8291,11 @@ function AppContent({ themeMode, changeTheme }) {
       detail = (
         <View style={{ width: '100%' }}>
           <Text style={st.settings_row_sub}>Vers</Text>
-          <Text style={{ color: T.text, marginBottom: 10 }}>{tx.to}</Text>
+          <Text style={{ color: T.text, marginBottom: 10 }}>{texteAffichable(tx.to)}</Text>
           {decodedTransfer ? (
             <>
               <Text style={st.settings_row_sub}>Transfert de token décodé</Text>
-              <Text style={{ color: T.text, marginBottom: 10 }}>Tu envoies {decodedTransfer.amount} unités brutes à {decodedTransfer.to} (contrat : {tx.to})</Text>
+              <Text style={{ color: T.text, marginBottom: 10 }}>Tu envoies {decodedTransfer.amount} unités brutes à {decodedTransfer.to} (contrat : {texteAffichable(tx.to)})</Text>
             </>
           ) : null}
           {/* Toujours afficher la monnaie du réseau envoyée quand elle n'est pas nulle,
@@ -8310,7 +8312,7 @@ function AppContent({ themeMode, changeTheme }) {
           {!!tx.data && tx.data !== '0x' && (
             <>
               <Text style={st.settings_row_sub}>Données</Text>
-              <Text style={{ color: T.text3, fontSize: 11 }} numberOfLines={3}>{tx.data}</Text>
+              <Text style={{ color: T.text3, fontSize: 11 }} numberOfLines={3}>{texteAffichable(tx.data)}</Text>
             </>
           )}
         </View>
@@ -8502,11 +8504,10 @@ function AppContent({ themeMode, changeTheme }) {
       title = 'Changement de réseau';
       const requestedHex = params?.[0]?.chainId;
       const targetNetwork = walletConnect.SUPPORTED_EVM_CHAINS[`eip155:${parseInt(requestedHex, 16)}`];
-      detail = <Text style={{ color: T.text, fontSize: 14 }}>{origin} demande à passer sur {targetNetwork || requestedHex}.</Text>;
+      detail = <Text style={{ color: T.text, fontSize: 14 }}>{origin} demande à passer sur {targetNetwork || texteAffichable(requestedHex)}.</Text>;
     } else if (method === 'personal_sign' || method === 'eth_sign') {
       const hex = method === 'personal_sign' ? params[0] : params[1];
-      let text = hex;
-      try { text = ethers.utils.toUtf8String(hex); } catch { /* reste en hex si pas de l'UTF-8 valide */ }
+      const text = messageASignerLisible(hex);
       detail = <Text style={{ color: T.text, fontSize: 14 }}>{text}</Text>;
     } else if (isDappTypedData) {
       title = 'Signature de données typées';
@@ -8519,11 +8520,11 @@ function AppContent({ themeMode, changeTheme }) {
       detail = (
         <View style={{ width: '100%' }}>
           <Text style={st.settings_row_sub}>Vers</Text>
-          <Text style={{ color: T.text, marginBottom: 10 }}>{tx.to}</Text>
+          <Text style={{ color: T.text, marginBottom: 10 }}>{texteAffichable(tx.to)}</Text>
           {decodedTransferDapp ? (
             <>
               <Text style={st.settings_row_sub}>Transfert de token décodé</Text>
-              <Text style={{ color: T.text, marginBottom: 10 }}>Tu envoies {decodedTransferDapp.amount} unités brutes à {decodedTransferDapp.to} (contrat : {tx.to})</Text>
+              <Text style={{ color: T.text, marginBottom: 10 }}>Tu envoies {decodedTransferDapp.amount} unités brutes à {decodedTransferDapp.to} (contrat : {texteAffichable(tx.to)})</Text>
             </>
           ) : null}
           {/* Toujours afficher la monnaie du réseau envoyée quand elle n'est pas nulle,
@@ -8540,7 +8541,7 @@ function AppContent({ themeMode, changeTheme }) {
           {!!tx.data && tx.data !== '0x' && (
             <>
               <Text style={st.settings_row_sub}>Données</Text>
-              <Text style={{ color: T.text3, fontSize: 11 }} numberOfLines={3}>{tx.data}</Text>
+              <Text style={{ color: T.text3, fontSize: 11 }} numberOfLines={3}>{texteAffichable(tx.data)}</Text>
             </>
           )}
         </View>
