@@ -44,7 +44,7 @@ Font.loadAsync({ Ionicons: require('./assets/fonts/Ionicons.ttf') });
 import * as localWallet from './lib/wallet';
 import * as walletConnect from './lib/walletconnect';
 import { buildInjectedProvider, trustedDappOrigin } from './lib/dappBrowserProvider';
-import { siteDemandeur, montantNatifLisible } from './lib/affichageDemande';
+import { siteDemandeur, montantNatifLisible, domaineVisible, domaineDe, siteDeConnexion } from './lib/affichageDemande';
 import { simulateTransaction, decodeKnownCall, analyzeTypedData } from './lib/txSimulation';
 import * as approvals from './lib/approvals';
 import { looksLikePoisonedAddress } from './lib/addressSafety';
@@ -8198,6 +8198,8 @@ function AppContent({ themeMode, changeTheme }) {
 
   const renderWcProposal = () => {
     const meta = wcProposal?.params?.proposer?.metadata || {};
+    // Domaine reel (fin gardee si trop long) et nom toujours affichables (lib/affichageDemande.js).
+    const siteConnexion = siteDeConnexion(meta);
     return (
       <Modal visible={!!wcProposal} animationType="slide" transparent>
         <SafeAreaView style={[st.modal_bg, isWideWeb && st.modal_bg_wide]}>
@@ -8212,11 +8214,11 @@ function AppContent({ themeMode, changeTheme }) {
             ) : (
               <Text style={{ fontSize: 48, marginTop: 20, marginBottom: 16 }}>🔗</Text>
             )}
-            <Text style={[st.settings_row_title, { fontSize: 18, textAlign: 'center' }]}>{meta.name || 'Une dApp'}</Text>
-            <Text style={[st.settings_row_sub, { textAlign: 'center', marginBottom: 20 }]}>{meta.url}</Text>
+            <Text style={[st.settings_row_title, { fontSize: 18, textAlign: 'center' }]}>{siteConnexion.nom}</Text>
+            <Text style={[st.settings_row_sub, { textAlign: 'center', marginBottom: 20 }]} numberOfLines={2}>{siteConnexion.domaine}</Text>
             <View style={[st.warning_box, { width: '100%' }]}>
               <Text style={st.warning_txt}>
-                Cette dApp va pouvoir te demander de signer des messages et des transactions sur Ethereum, BNB Smart Chain et Polygon avec l'adresse {walletAddr.slice(0, 6)}…{walletAddr.slice(-4)}. Rien n'est signé sans ta confirmation explicite à chaque demande.
+                Cette dApp va pouvoir te demander de signer des messages et des transactions sur les réseaux qu'elle demande (parmi Ethereum, BNB Smart Chain, Polygon, Arbitrum, Optimism et Base) avec l'adresse {walletAddr.slice(0, 6)}…{walletAddr.slice(-4)}. Rien n'est signé sans ta confirmation explicite à chaque demande.
               </Text>
             </View>
             <View style={{ flexDirection: 'row', width: '100%', marginTop: 24 }}>
@@ -8531,7 +8533,10 @@ function AppContent({ themeMode, changeTheme }) {
             <View style={{ width: 40 }} />
           </View>
           <ScrollView style={{ flex: 1, padding: 16 }}>
-            <Text style={[st.settings_row_sub, { marginBottom: 10 }]} numberOfLines={1}>{origin}</Text>
+            {/* Domaine reel (fin gardee si trop long : avant le 10/12/2026, « {origin} » sur une
+                ligne coupait la fin et cachait le vrai domaine) + reseau de la signature. */}
+            <Text style={[st.settings_row_sub, { marginBottom: 4, color: T.text, fontWeight: '700' }]} numberOfLines={2}>Demandé par : {domaineVisible(domaineDe(origin)) || 'site inconnu'}</Text>
+            <Text style={[st.settings_row_sub, { marginBottom: 10 }]}>Réseau : {network}</Text>
             <View style={st.alert_form}>{detail}</View>
             {method === 'eth_sendTransaction' && !dappSimResult && !dappSimExpired && (
               <Text style={[st.settings_row_sub, { marginTop: 10 }]}>⏳ Vérification de la transaction… (le bouton Signer reste désactivé tant qu'elle n'a pas fini)</Text>
