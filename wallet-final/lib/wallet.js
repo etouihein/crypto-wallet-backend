@@ -806,7 +806,7 @@ async function estimateBitcoinTransferFee({ fromAddress, amountBtc }) {
 // Sélection d'UTXOs simple (accumulation jusqu'à couvrir montant + frais) et
 // estimation de taille approximative (P2WPKH : ~68 vB/entrée, ~31 vB/sortie)
 // — suffisant pour un wallet grand public, pas un optimiseur de frais.
-async function signBitcoinTransferTx({ mnemonic, to, amountBtc }) {
+async function signBitcoinTransferTx({ mnemonic, to, amountBtc, fraisMaxSats }) {
   if (!isValidBitcoinAddress(to)) throw new Error("L'adresse Bitcoin de destination n'est pas valide.");
   const keyPair = bitcoinKeyPairFromMnemonic(mnemonic);
   const { address: fromAddress, output: fromScript } = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(keyPair.publicKey), network: BITCOIN_NETWORK });
@@ -831,6 +831,21 @@ async function signBitcoinTransferTx({ mnemonic, to, amountBtc }) {
     if (inputSum >= amountSats + estFeeSats) break;
   }
   if (inputSum < amountSats + estFeeSats) throw new Error('Fonds BTC insuffisants (montant + frais réseau).');
+  const changeSats = inputSum - amountSats - estFeeSats;
+
+  // Frais AFFICHES = plafond (10/12/2026). Le taux est redemande au reseau
+  // au moment de signer : avant, s'il avait monte depuis l'ecran de
+  // confirmation (ou si l'API avait echoue a l'affichage, repli 15 sat/vB),
+  // la transaction payait plus que les frais montres, sans le dire.
+  // fraisMaxSats (optionnel) = frais montres a l'utilisateur ; au-dela, on
+  // refuse AVANT de signer et l'app affiche les nouveaux frais.
+  const fraisReelsSats = changeSats > 546 ? estFeeSats : inputSum - amountSats;
+  if (fraisMaxSats !== undefined && fraisMaxSats !== null && fraisReelsSats > Number(fraisMaxSats)) {
+    const err = new Error(`Les frais du réseau Bitcoin ont augmenté : ${(fraisReelsSats / 1e8).toFixed(8)} BTC au lieu de ${(Number(fraisMaxSats) / 1e8).toFixed(8)} BTC affichés. Rien n'a été envoyé : vérifie les nouveaux frais puis confirme à nouveau.`);
+    err.code = 'FRAIS_BTC_AUGMENTES';
+    err.fraisSats = fraisReelsSats;
+    throw err;
+  }
 
   // bitcoinjs-lib 7 exige des BigInt pour les montants (en v6 un nombre
   // passait). Sans cette conversion, TOUT envoi de BTC échouait sur « Data
@@ -845,7 +860,6 @@ async function signBitcoinTransferTx({ mnemonic, to, amountBtc }) {
     });
   }
   psbt.addOutput({ address: to, value: BigInt(amountSats) });
-  const changeSats = inputSum - amountSats - estFeeSats;
   if (changeSats > 546) { // seuil de poussière standard, en dessous le réseau rejette la sortie
     psbt.addOutput({ address: fromAddress, value: BigInt(changeSats) });
   }
