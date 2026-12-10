@@ -61,6 +61,7 @@ import * as Notifications from 'expo-notifications';
 import { translate as i18nTranslate, SUPPORTED_LOCALES, INTL_LOCALE_TAG, detectDeviceLocale } from './lib/i18n';
 import { DESIGN_TOKENS } from './lib/designTokens';
 import { humanizeTxError, diffusionIncertaine } from './lib/txErrors';
+import { messageErreurImport } from './lib/importErreur';
 import { MESSAGE_DEMANDE_OCCUPEE, nouvelleDemandeAcceptee } from './lib/demandeUnique';
 // Donnee d'un site qui n'est pas du texte : avertissement au lieu d'un plantage.
 import { texteAffichable, messageASignerLisible } from './lib/donneeAffichable';
@@ -3121,8 +3122,11 @@ function AppContent({ themeMode, changeTheme }) {
       setPinStage('choose');
       return true;
     } catch (err) {
-      console.error('Import local échoué:', err.message);
-      setImportError(humanizeTxError(err) || 'Mnémonique ou clé privée invalide.');
+      // Jamais le message d'ethers ici : pour une cle privee mal recopiee, il
+      // contient la cle elle-meme, et la console part dans les rapports Sentry
+      // (lib/importErreur.js).
+      console.warn('Import local échoué (saisie invalide)');
+      setImportError(messageErreurImport(importType));
       return false;
     }
   }, [importType, importValue, importKeystorePassword]);
@@ -3507,7 +3511,8 @@ function AppContent({ themeMode, changeTheme }) {
       setAddAccountValue('');
       setAddAccountKeystorePassword('');
     } catch (err) {
-      setAddAccountError(humanizeTxError(err) || 'Import invalide.');
+      // Message fixe : l'erreur d'ethers peut contenir la cle saisie.
+      setAddAccountError(messageErreurImport(addAccountType));
     }
   }, [addAccountValue, addAccountType, addAccountKeystorePassword, accounts]);
 
