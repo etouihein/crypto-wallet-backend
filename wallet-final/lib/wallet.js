@@ -22,7 +22,7 @@ const {
 const { BIP32Factory } = require('bip32');
 const bitcoinEcc = require('@bitcoinerlab/secp256k1');
 const bitcoin = require('bitcoinjs-lib');
-const { verifierLoyerSolana } = require('./loyerSolana');
+const { verifierLoyerSolana, verifierReserveStake } = require('./loyerSolana');
 
 const bip32 = BIP32Factory(bitcoinEcc);
 
@@ -625,6 +625,12 @@ async function createAndDelegateStake({ mnemonic, votePubkey, amountSol }) {
 
   const currentBalance = await connection.getBalance(keypair.publicKey);
   if (currentBalance < totalLamports) throw new Error('Fonds SOL insuffisants (montant + réserve de loyer du compte de stake).');
+  // Il doit rester de quoi payer la desactivation puis le retrait (voir
+  // verifierReserveStake dans lib/loyerSolana.js).
+  let loyerMin = null;
+  try { loyerMin = await connection.getMinimumBalanceForRentExemption(0); } catch { loyerMin = null; }
+  const refusReserve = verifierReserveStake({ soldeLamports: currentBalance, montantLamports: lamportsToStake, loyerStakeLamports: rentExempt, loyerMinLamports: loyerMin });
+  if (refusReserve) throw new Error(refusReserve);
 
   const createIx = StakeProgram.createAccountWithSeed({
     fromPubkey: keypair.publicKey,
