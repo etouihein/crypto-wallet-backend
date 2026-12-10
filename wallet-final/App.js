@@ -5725,9 +5725,10 @@ function AppContent({ themeMode, changeTheme }) {
       try {
         const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: bitcoinAddr, amountBtc: sendAmount });
         const estSats = est.ok ? est.feeSats : Math.ceil((10 + 68 + 2 * 31) * est.feeRate);
-        setSendFeeEstimate({ feeNative: (estSats / 1e8).toFixed(8), nativeSymbol: 'BTC', approximate: true, tiers: null });
+        // feeSats : plafond passe a la signature (frais montres = frais maximum payes).
+        setSendFeeEstimate({ feeNative: (estSats / 1e8).toFixed(8), feeSats: estSats, nativeSymbol: 'BTC', approximate: true, tiers: null });
       } catch {
-        setSendFeeEstimate({ feeNative: '0.00005', nativeSymbol: 'BTC', approximate: true, tiers: null });
+        setSendFeeEstimate({ feeNative: '0.00005', feeSats: 5000, nativeSymbol: 'BTC', approximate: true, tiers: null });
       }
       setSendFeeLoading(false);
       return;
@@ -5855,7 +5856,7 @@ function AppContent({ themeMode, changeTheme }) {
       setSendLoading(true);
       let rawTxSigne = null;
       try {
-        const { rawTx } = await localWallet.signBitcoinTransferTx({ mnemonic: unlockedMnemonic, to: sendAddress, amountBtc: sendAmount });
+        const { rawTx } = await localWallet.signBitcoinTransferTx({ mnemonic: unlockedMnemonic, to: sendAddress, amountBtc: sendAmount, fraisMaxSats: sendFeeEstimate?.feeSats });
         rawTxSigne = rawTx;
         const response = await axios.post(`${API_BASE}/tx/broadcast-bitcoin`, { rawTx }, { timeout: 25000, headers: API_HEADERS });
         rawTxSigne = null; // le serveur a répondu : plus d'incertitude
@@ -5891,6 +5892,10 @@ function AppContent({ themeMode, changeTheme }) {
       } catch (e) {
         if (rawTxSigne && diffusionIncertaine(e)) {
           alerteEnvoiIncertain(rawTxSigne, 'bitcoin', 'BTC', sendAmount);
+        } else if (e?.code === 'FRAIS_BTC_AUGMENTES' && Number.isFinite(e.fraisSats)) {
+          // Rien n'est signe : on affiche les nouveaux frais, l'utilisateur reconfirme.
+          setSendFeeEstimate({ feeNative: (e.fraisSats / 1e8).toFixed(8), feeSats: e.fraisSats, nativeSymbol: 'BTC', approximate: true, tiers: null });
+          showAlert('Frais Bitcoin modifiés', e.message);
         } else {
           playTone('error');
           showAlert('❌ Erreur', humanizeTxError(e) || 'Transaction échouée');
