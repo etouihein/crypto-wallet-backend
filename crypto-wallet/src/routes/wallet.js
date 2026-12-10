@@ -19,6 +19,7 @@ const { createHistorySources, PRIMARY_SOURCE: HISTORY_PRIMARY_SOURCE } = require
 const { creerCache } = require('../cacheMemoire');
 // Journal sans cle API ni donnee personnelle (voir src/journal.js).
 const { erreurPourJournal, masquerSecrets } = require('../journal');
+const { nouvelleReferenceVente, referenceVenteValide, venteDepuisReponse } = require('../venteCoinbase');
 
 // Délai maximum de chaque appel à un service externe (0x, LI.FI, CoinGecko,
 // Alternative.me, Alchemy, Coinbase, Blockstream). Sans lui, un service qui
@@ -292,7 +293,7 @@ async function buildCoinbaseOnrampUrl({ walletAddress, network, clientIp, amount
 // pour la vente comme il y en a un pour l'achat. Verifie en reel le
 // 2026-09-10 : /onramp/v1/token -> 200, l'URL /v3/sell/input se charge avec
 // initErrors:{} depuis une IP FR, EUR, sans restriction de pays.
-async function buildCoinbaseOfframpUrl({ walletAddress, network, clientIp, amountCrypto, tokenSymbol, redirectURL }) {
+async function buildCoinbaseOfframpUrl({ walletAddress, network, clientIp, amountCrypto, tokenSymbol, redirectURL, reference }) {
   const chain = COINBASE_ONRAMP_NETWORKS[normalizeNetwork(network)];
   if (!chain) return null;
   const jwt = await generateJwt({
@@ -319,10 +320,11 @@ async function buildCoinbaseOfframpUrl({ walletAddress, network, clientIp, amoun
   const params = new URLSearchParams({ sessionToken: data.token, fiatCurrency: 'EUR' });
   // redirectUrl est OBLIGATOIRE pour l'Offramp (sans lui la page renvoie
   // initErrors:{missingParams:["redirectUrl"]}) — c'est la ou Coinbase renvoie
-  // l'utilisateur une fois la vente confirmee. partnerUserRef sert au
-  // rapprochement cote webhook.
+  // l'utilisateur une fois la vente confirmee. partnerUserRef = reference
+  // aleatoire rendue a l'app : c'est elle qui permet ensuite de lire la
+  // vente (adresse de depot, montant) via GET /payments/sell-status.
   if (redirectURL) params.set('redirectUrl', redirectURL);
-  params.set('partnerUserRef', `nexiawallet-${Date.now()}`);
+  params.set('partnerUserRef', reference);
   if (amountCrypto > 0) params.set('presetCryptoAmount', String(amountCrypto));
   if (tokenSymbol) params.set('defaultAsset', tokenSymbol.toUpperCase());
   params.set('defaultNetwork', chain);
@@ -1720,6 +1722,7 @@ router.post('/payments/create-sell-session', sensitiveLimiter, async (req, res) 
         return res.status(503).json({ success: false, error: 'Coinbase Offramp non configuré (clé CDP manquante dans .env).' });
       }
       let url;
+      const reference = nouvelleReferenceVente();
       try {
         url = await buildCoinbaseOfframpUrl({
           walletAddress,
@@ -1728,6 +1731,7 @@ router.post('/payments/create-sell-session', sensitiveLimiter, async (req, res) 
           amountCrypto: amount,
           tokenSymbol,
           redirectURL: frontendBase,
+          reference,
         });
       } catch (err) {
         console.error('Coinbase Offramp error:', erreurPourJournal(err));
@@ -1736,7 +1740,7 @@ router.post('/payments/create-sell-session', sensitiveLimiter, async (req, res) 
       if (!url) {
         return res.status(400).json({ success: false, error: `Vente sur le réseau "${network}" non supportée par Coinbase pour l'instant — choisis Ethereum, Base, Polygon, Arbitrum, Optimism ou Solana.` });
       }
-      return res.json({ success: true, provider: 'coinbase', url });
+      return res.json({ success: true, provider: 'coinbase', url, reference });
     }
 
     // Repli MoonPay (clés sandbox uniquement pour l'instant).
@@ -1757,6 +1761,42 @@ router.post('/payments/create-sell-session', sensitiveLimiter, async (req, res) 
   } catch (error) {
     console.error('Sell session error:', erreurPourJournal(error));
     res.status(500).json({ success: false, error: 'Erreur lors de la création de la session de vente.' });
+  }
+});
+
+// Vente Coinbase, derniere etape (voir src/venteCoinbase.js) : au retour de
+// Coinbase, l'app lit ici la vente lancee avec SA reference (aleatoire,
+// impossible a deviner) pour connaitre l'adresse de depot Coinbase, le
+// montant, le jeton et le reseau. Le serveur ne fait que lire : l'envoi est
+// prepare dans l'app et signe par l'utilisateur, avec toutes les
+// verifications habituelles de l'ecran Envoyer.
+router.get('/payments/sell-status/:reference', sensitiveLimiter, async (req, res) => {
+  const { reference } = req.params;
+  if (!referenceVenteValide(reference)) {
+    return res.status(400).json({ success: false, error: 'Référence de vente invalide.' });
+  }
+  if (PAYMENT_PROVIDER !== 'coinbase' || !COINBASE_CDP_API_KEY_ID || !COINBASE_CDP_API_KEY_SECRET) {
+    return res.status(503).json({ success: false, error: 'Vente Coinbase non configurée.' });
+  }
+  try {
+    const chemin = `/onramp/v1/sell/user/${reference}/transactions`;
+    const jwt = await generateJwt({
+      apiKeyId: COINBASE_CDP_API_KEY_ID,
+      apiKeySecret: COINBASE_CDP_API_KEY_SECRET,
+      requestMethod: 'GET',
+      requestHost: 'api.developer.coinbase.com',
+      requestPath: chemin,
+      expiresIn: 120,
+    });
+    const response = await upstreamFetch(`https://api.developer.coinbase.com${chemin}`, {
+      headers: { Authorization: `Bearer ${jwt}` },
+    });
+    if (response.status === 404) return res.json({ success: true, vente: null });
+    if (!response.ok) throw new Error(`Coinbase Offramp status error: ${response.status}`);
+    return res.json({ success: true, vente: venteDepuisReponse(await response.json()) });
+  } catch (err) {
+    console.error('Coinbase Offramp status error:', erreurPourJournal(err));
+    return res.status(502).json({ success: false, error: 'Impossible de lire la vente Coinbase pour le moment.' });
   }
 });
 
