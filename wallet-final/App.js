@@ -74,6 +74,7 @@ import { nettoyerImport } from './lib/donneesImport';
 import { adresseLeurre } from './lib/leurreDetresse';
 import { estimationAchat } from './lib/estimationAchat';
 import { prixUtilisables } from './lib/prixMarche';
+import { RESEAUX_NFT, marquerReseauNft, reseauEnvoiNft } from './lib/reseauNft';
 import { montantCourt, libelleFraisPont } from './lib/affichagePont';
 import { nettoyerAlertes } from './lib/alertesPrix';
 // Face ID / empreinte : un PIN memorise par compte (lib/biometrie.js)
@@ -4043,25 +4044,33 @@ function AppContent({ themeMode, changeTheme }) {
   // aujourd'hui, vérifié en direct (403 "not enabled for this app" sur les
   // autres). Le code accepte déjà les autres réseaux, prêt dès qu'ils
   // seront activés côté Alchemy, sans rien changer ici.
-  const NFT_NETWORKS = ['ethereum', 'polygon', 'arbitrum', 'optimism', 'base'];
+  const NFT_NETWORKS = RESEAUX_NFT;
+  // Derniere galerie demandee : la reponse d'un reseau quitte entre-temps
+  // (bouton Base touche pendant que Ethereum charge) n'ecrase pas la liste.
+  const nftDemandeRef = useRef(0);
   const openNftGallery = useCallback(async (net = nftNetwork) => {
     setShowNftGallery(true);
     setSelectedNft(null);
     setNftsError(null);
     setNftVisibleCount(NFT_PAGE_SIZE);
+    const demande = ++nftDemandeRef.current;
     if (!walletAddr) return;
     setNftsLoading(true);
+    setNfts([]);
     try {
       const response = await axios.get(`${API_BASE}/nft/owned/${walletAddr}`, { params: { network: net }, timeout: 25000, headers: API_HEADERS });
+      if (demande !== nftDemandeRef.current) return;
       if (!response.data?.success) throw new Error(response.data?.error || 'Impossible de récupérer les NFT.');
-      setNfts(response.data.nfts || []);
+      // Chaque NFT garde son reseau : l'envoi se fera sur celui-ci (lib/reseauNft.js).
+      setNfts(marquerReseauNft(response.data.nfts || [], net));
     } catch (err) {
+      if (demande !== nftDemandeRef.current) return;
       // Le détail brut (« Service indisponible »…) reste en console : à
       // l'écran, un état d'erreur lisible avec Réessayer.
       console.warn('NFT indisponibles :', err.response?.data?.error || err.message);
       setNftsError(err.response?.data?.error || humanizeTxError(err) || 'Impossible de récupérer les NFT.');
     } finally {
-      setNftsLoading(false);
+      if (demande === nftDemandeRef.current) setNftsLoading(false);
     }
   }, [walletAddr, nftNetwork]);
 
@@ -4069,6 +4078,12 @@ function AppContent({ themeMode, changeTheme }) {
     if (!selectedNft) return;
     if (!ethers.utils.isAddress(nftSendAddress)) {
       setNftSendError("L'adresse de destination n'est pas valide.");
+      return;
+    }
+    // Reseau du NFT affiche, jamais Ethereum par defaut (lib/reseauNft.js).
+    const reseauNft = reseauEnvoiNft(selectedNft);
+    if (!reseauNft) {
+      setNftSendError('Réseau de ce NFT inconnu : rouvre la galerie puis réessaie.');
       return;
     }
     setNftSendLoading(true);
@@ -4079,9 +4094,9 @@ function AppContent({ themeMode, changeTheme }) {
         contractAddress: selectedNft.contract,
         tokenId: selectedNft.tokenId,
         to: nftSendAddress,
-        network: 'ethereum',
+        network: reseauNft,
       });
-      const response = await axios.post(`${API_BASE}/tx/broadcast`, { rawTx, network: 'ethereum' }, { timeout: 25000, headers: API_HEADERS });
+      const response = await axios.post(`${API_BASE}/tx/broadcast`, { rawTx, network: reseauNft }, { timeout: 25000, headers: API_HEADERS });
       if (!response.data?.success) throw new Error(response.data?.error || "Échec de l'envoi du NFT.");
       showToast('✓ NFT envoyé', 'success');
       setSelectedNft(null);
@@ -9228,6 +9243,8 @@ function AppContent({ themeMode, changeTheme }) {
               {!!selectedNft.image && (
                 <Image source={{ uri: nftImageProxyUrl(selectedNft.image) }} style={{ width: '100%', aspectRatio: 1, borderRadius: 16, marginBottom: 16, backgroundColor: T.card2 }} resizeMode="cover" />
               )}
+              <Text style={st.settings_row_sub}>Réseau</Text>
+              <Text style={{ color: T.text, marginBottom: 10 }}>{NETWORK_INFO[selectedNft.reseau]?.label || selectedNft.reseau || '?'}</Text>
               <Text style={st.settings_row_sub}>Contrat</Text>
               <Text style={{ color: T.text, marginBottom: 10 }}>{selectedNft.contract.slice(0, 10)}…{selectedNft.contract.slice(-8)}</Text>
               <Text style={st.settings_row_sub}>Token ID</Text>
