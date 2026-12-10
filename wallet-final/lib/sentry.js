@@ -35,6 +35,9 @@ let initialized = false;
 // Filtre de bruit tiers (WalletConnect analytics) — logique isolée dans
 // lib/sentryNoise.js pour être testable en Node, voir les détails là-bas.
 const { isBenignThirdPartyNoise } = require('./sentryNoise');
+// Masquage des secrets (cle, phrase, symKey WalletConnect) avant envoi :
+// voir lib/sentryMasquage.js.
+const { nettoyerBreadcrumb, nettoyerEvenement } = require('./sentryMasquage');
 
 function initSentry() {
   if (!DSN || initialized) return;
@@ -46,7 +49,9 @@ function initSentry() {
     sendDefaultPii: false,
     tracesSampleRate: 0.2,
     environment: (typeof process !== 'undefined' && process.env.NODE_ENV) || 'production',
-    beforeSend: (event) => (isBenignThirdPartyNoise(event) ? null : event),
+    beforeSend: (event) => (isBenignThirdPartyNoise(event) ? null : nettoyerEvenement(event)),
+    beforeBreadcrumb: (breadcrumb) => nettoyerBreadcrumb(breadcrumb),
+    beforeSendTransaction: (event) => nettoyerEvenement(event),
   });
   initialized = true;
 }
