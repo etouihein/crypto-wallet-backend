@@ -439,9 +439,25 @@ async function signApproveTx({ privateKey, tokenAddress, spender, amount, networ
 
 // Attend la confirmation d'une transaction déjà diffusée — utilisé entre
 // l'approbation et le swap lui-même (le swap échouerait si l'allocation
-// n'est pas encore confirmée on-chain).
+// n'est pas encore confirmée on-chain), et après une révocation.
+// Depuis le 10/12/2026 : une transaction INCLUSE mais ÉCHOUÉE (reçu au statut
+// 0) est une erreur. Avant, ethers rendait ce reçu sans erreur : après une
+// approbation échouée, l'app signait et diffusait quand même le swap (qui
+// échouait à son tour, frais perdus), et après une révocation échouée elle
+// affichait « ✓ Autorisation révoquée » alors que le site gardait le droit
+// de dépenser les jetons.
+const MESSAGE_TX_ECHOUEE = "La transaction a été refusée par la blockchain (le contrat l'a annulée). Les frais de réseau ont été payés, mais l'opération n'a pas eu lieu.";
+
 async function waitForTx(txHash, network = 'ethereum', timeoutMs = 120_000) {
-  return getProvider(network).waitForTransaction(txHash, 1, timeoutMs);
+  const recu = await getProvider(network).waitForTransaction(txHash, 1, timeoutMs);
+  if (!recu) throw new Error("La transaction n'est pas encore confirmée : vérifie ton historique dans quelques minutes.");
+  if (recu.status === 0) {
+    const erreur = new Error(MESSAGE_TX_ECHOUEE);
+    erreur.code = 'TX_ECHOUEE';
+    erreur.txHash = txHash;
+    throw erreur;
+  }
+  return recu;
 }
 
 // ── Solana — chaîne non-EVM : adresse et clé dérivées de LA MÊME
@@ -994,5 +1010,6 @@ module.exports = {
   signRawTx,
   signApproveTx,
   waitForTx,
+  MESSAGE_TX_ECHOUEE,
   parseAmountUnits,
 };
