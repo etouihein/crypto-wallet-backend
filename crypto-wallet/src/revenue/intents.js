@@ -48,26 +48,40 @@ function recordSwapQuote(db, { chainId, sellToken, buyToken, sellAmount, taker, 
   });
 }
 
+// Jeton d'un devis LI.FI (action.fromToken / action.toToken). Adresse EVM :
+// normalisée comme ailleurs (minuscules, 0xeeee…ee = natif). Autre écosystème
+// (mint Solana…) : gardée telle quelle, la casse fait partie de l'adresse.
+// Absent ou abîmé : natif, comme le pont d'ETH natif historique.
+function lifiToken(token) {
+  const address = token && typeof token.address === 'string' ? token.address.trim() : '';
+  if (!address) return NATIVE_TOKEN;
+  return /^0x[0-9a-fA-F]{40}$/.test(address) ? normalizeToken(address) : address.slice(0, 128);
+}
+
 // Devis LI.FI : notre part intégrateur est `fee` (0,0025) du montant envoyé,
-// en ETH natif de la chaîne de départ (seul l'ETH natif est ponté).
+// prélevée dans le jeton de départ (ETH natif pour le pont /bridge/quote,
+// USDC/USDT… possible pour un échange entre écosystèmes /swap/cross-quote).
 function recordBridgeQuote(db, { fromChain, toChain, fromAddress, fromAmount, quote, fee, now = Date.now(), secret }) {
   const user = userHash(fromAddress, secret);
   if (!user) return null;
   const feeMicros = BigInt(Math.round((Number(fee) || 0) * 1e6));
   const expected = feeMicros > 0n ? ((BigInt(fromAmount) * feeMicros) / 1000000n).toString() : null;
   const request = quote && quote.transactionRequest;
+  const action = quote && quote.action;
+  const tokenIn = lifiToken(action && action.fromToken);
+  const tokenOut = lifiToken(action && action.toToken);
   return insertQuote(db, {
     id: crypto.randomUUID(),
     created_at: now,
     type: 'bridge',
     chain_id: Number(fromChain),
     dest_chain_id: Number(toChain),
-    token_in: NATIVE_TOKEN,
-    token_out: NATIVE_TOKEN,
+    token_in: tokenIn,
+    token_out: tokenOut,
     amount_in: String(fromAmount),
     amount_out: quote && quote.estimate && quote.estimate.toAmount != null ? String(quote.estimate.toAmount) : null,
     expected_fee_amount: expected,
-    expected_fee_token: NATIVE_TOKEN,
+    expected_fee_token: tokenIn,
     fee_bps: Math.round((Number(fee) || 0) * 10000),
     user_hash: user,
     calldata_hash: calldataHash(request && request.data),
