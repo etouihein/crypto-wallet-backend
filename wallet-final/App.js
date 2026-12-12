@@ -70,6 +70,7 @@ import { prixCibleEnUsd } from './lib/prixCible';
 import { adresseEvmDepuisTexte } from './lib/adresseQr';
 import { normalizeDecimalInput, lienExterneSur, montantVersTexte, montantEnUnites, decimalesEnvoi } from './lib/saisie';
 import { montantRapideVente } from './lib/venteMontant';
+import { CLE_VENTE_COINBASE, venteAMemoriser, venteMemorisee, decisionEnvoiVente } from './lib/venteCoinbase';
 import { maxSolEnvoyableTexte } from './lib/loyerSolana';
 import { risqueDestinationSolana } from './lib/destinationSolana';
 import { actusCrypto } from './lib/actusCrypto';
@@ -4741,6 +4742,56 @@ function AppContent({ themeMode, changeTheme }) {
     setBuyToken(nativeSymbol);
   }, [network, nativeSymbol]);
 
+  // Retour de Coinbase apres une vente : Coinbase attend que L'APP envoie les
+  // fonds a son adresse de depot dans les 30 minutes (sinon la vente est
+  // annulee). On lit la vente lancee depuis ce wallet et on pre-remplit
+  // l'ecran Envoyer ; l'utilisateur verifie et confirme comme pour tout envoi
+  // (verifications d'adresse, frais, confirmation). Jamais en mode detresse,
+  // jamais deux fois pour la meme vente (lib/venteCoinbase.js).
+  useEffect(() => {
+    if (!isUnlocked || isDuressMode || !walletAddr) return undefined;
+    let fini = false;
+    let minuteur = null;
+    let essais = 0;
+    const oublier = async () => { try { await AsyncStorage.removeItem(CLE_VENTE_COINBASE); } catch { /* rien a faire */ } };
+    const verifier = async () => {
+      let memo = null;
+      try { memo = venteMemorisee(await AsyncStorage.getItem(CLE_VENTE_COINBASE)); } catch { memo = null; }
+      if (fini) return;
+      if (!memo) return;
+      let vente;
+      try {
+        const r = await axios.get(`${API_BASE}/payments/sell-status/${memo.reference}`, { timeout: 15000, headers: API_HEADERS });
+        vente = r.data?.success ? r.data.vente : undefined;
+      } catch { vente = undefined; }
+      if (fini) return;
+      const adresseActuelle = memo.reseau === 'solana' ? solanaAddr : walletAddr;
+      const d = vente === undefined
+        ? { action: 'attendre' }
+        : decisionEnvoiVente(vente, memo, { reseauActuel: network, adresseActuelle });
+      if (d.action === 'attendre') {
+        essais += 1;
+        if (essais < 6) minuteur = setTimeout(verifier, 10000);
+        return;
+      }
+      if (!(d.action === 'refuser' && d.garder)) await oublier();
+      if (fini) return;
+      if (d.action === 'refuser') {
+        showAlert('Vente Coinbase', d.message);
+      } else if (d.action === 'envoyer') {
+        setSendToken(d.jeton);
+        setSendAmountMode('crypto');
+        setSendAmount(d.montant);
+        setSendAddress(d.adresse);
+        setShowSend(true);
+        showAlert('Vente Coinbase : dernière étape', `Coinbase attend ${d.montant} ${d.jeton} à son adresse de dépôt, dans les 30 minutes après ta validation. L'écran Envoyer est prérempli : vérifie puis confirme l'envoi.`);
+      }
+    };
+    verifier();
+    return () => { fini = true; if (minuteur) clearTimeout(minuteur); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- relu a l'ouverture du wallet, au changement de compte ou de reseau seulement
+  }, [isUnlocked, isDuressMode, walletAddr, solanaAddr, network]);
+
   // ── CALCUL SWAP ──
   useEffect(() => {
     if (!swapAmt || isNaN(Number(swapAmt))) { setSwapRes('0'); return; }
@@ -5496,6 +5547,12 @@ function AppContent({ themeMode, changeTheme }) {
         throw new Error(res.data?.error || 'Impossible de créer la session de vente.');
       }
       etape('vente_carte');
+      // Reference de la vente : au retour, l'app lit chez Coinbase l'adresse
+      // de depot et le montant pour preparer l'envoi (lib/venteCoinbase.js).
+      const memoVente = venteAMemoriser({ reference: res.data.reference, jeton: sellToken, reseau: sellNetwork, adresse: sellWalletAddress });
+      if (memoVente) {
+        try { await AsyncStorage.setItem(CLE_VENTE_COINBASE, memoVente); } catch { /* sans souvenir : rien n'est pre-rempli au retour */ }
+      }
 
       setShowSell(false);
       if (Platform.OS === 'web') {

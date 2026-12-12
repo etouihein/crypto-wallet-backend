@@ -135,7 +135,9 @@ test('vente : retour vers NexiaWallet seulement, jamais vers une page piegee', a
     assert.equal(url.searchParams.get('presetCryptoAmount'), '0.05');
     assert.equal(url.searchParams.get('defaultAsset'), 'USDC');
     assert.equal(url.searchParams.get('defaultNetwork'), 'arbitrum');
-    assert.match(url.searchParams.get('partnerUserRef'), /^nexiawallet-\d+$/);
+    // Reference aleatoire rendue a l'app (lecture de la vente au retour).
+    assert.match(url.searchParams.get('partnerUserRef'), /^nx[0-9a-f]{32}$/);
+    assert.equal(ok.body.reference, url.searchParams.get('partnerUserRef'));
     assert.deepEqual(appelsCoinbase[0].body.addresses, [{ address: ADRESSE, blockchains: ['arbitrum'] }]);
     assert.deepEqual(appelsCoinbase[0].body.assets, ['USDC']);
 
