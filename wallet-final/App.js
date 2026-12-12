@@ -46,6 +46,7 @@ import * as walletConnect from './lib/walletconnect';
 import { buildInjectedProvider, trustedDappOrigin } from './lib/dappBrowserProvider';
 import { siteDemandeur, montantNatifLisible, domaineVisible, domaineDe, siteDeConnexion } from './lib/affichageDemande';
 import { simulateTransaction, decodeKnownCall, analyzeTypedData } from './lib/txSimulation';
+import { verificationSite } from './lib/verificationSite';
 import * as approvals from './lib/approvals';
 import { looksLikePoisonedAddress } from './lib/addressSafety';
 import * as swapSecurity from './lib/swapSecurity';
@@ -3610,6 +3611,8 @@ function AppContent({ themeMode, changeTheme }) {
 
   const handleWcApproveProposal = useCallback(async () => {
     if (!wcProposal || !walletAddr) return;
+    // Site signale comme arnaque par WalletConnect (lib/verificationSite.js) : jamais connecte.
+    if (verificationSite(wcProposal.verifyContext, wcProposal.params?.proposer?.metadata?.url).bloquer) return;
     try {
       await walletConnect.approveSessionProposal(wcProposal, walletAddr);
       showToast('✓ dApp connectée', 'success');
@@ -3694,6 +3697,8 @@ function AppContent({ themeMode, changeTheme }) {
 
   const handleWcApproveRequest = useCallback(async () => {
     if (!wcRequest || !unlockedPrivateKey) return;
+    // Demande d'un site signale comme arnaque par WalletConnect : jamais signee.
+    if (verificationSite(wcRequest.verifyContext).bloquer) return;
     setWcRequestLoading(true);
     setWcRequestError(null);
     try {
@@ -8242,6 +8247,8 @@ function AppContent({ themeMode, changeTheme }) {
     const meta = wcProposal?.params?.proposer?.metadata || {};
     // Domaine reel (fin gardee si trop long) et nom toujours affichables (lib/affichageDemande.js).
     const siteConnexion = siteDeConnexion(meta);
+    // Adresse REELLE de la page selon WalletConnect (le nom/l'adresse ci-dessus sont declares par le site).
+    const verifSite = verificationSite(wcProposal?.verifyContext, meta.url);
     return (
       <Modal visible={!!wcProposal} animationType="slide" transparent>
         <SafeAreaView style={[st.modal_bg, isWideWeb && st.modal_bg_wide]}>
@@ -8257,7 +8264,15 @@ function AppContent({ themeMode, changeTheme }) {
               <Text style={{ fontSize: 48, marginTop: 20, marginBottom: 16 }}>🔗</Text>
             )}
             <Text style={[st.settings_row_title, { fontSize: 18, textAlign: 'center' }]}>{siteConnexion.nom}</Text>
-            <Text style={[st.settings_row_sub, { textAlign: 'center', marginBottom: 20 }]} numberOfLines={2}>{siteConnexion.domaine}</Text>
+            <Text style={[st.settings_row_sub, { textAlign: 'center', marginBottom: verifSite.note ? 4 : 20 }]} numberOfLines={2}>{siteConnexion.domaine}</Text>
+            {!!verifSite.note && (
+              <Text style={[st.settings_row_sub, { textAlign: 'center', marginBottom: 20, color: verifSite.etat === 'verifie' ? T.up : T.text3 }]}>{verifSite.note}</Text>
+            )}
+            {!!verifSite.alerte && (
+              <View style={[st.warning_box, { width: '100%', borderColor: T.red, marginBottom: 12 }]}>
+                <Text style={[st.warning_txt, { color: T.red, fontWeight: '700' }]}>{verifSite.alerte}</Text>
+              </View>
+            )}
             <View style={[st.warning_box, { width: '100%' }]}>
               <Text style={st.warning_txt}>
                 Cette dApp va pouvoir te demander de signer des messages et des transactions sur les réseaux qu'elle demande (parmi Ethereum, BNB Smart Chain, Polygon, Arbitrum, Optimism et Base) avec l'adresse {walletAddr.slice(0, 6)}…{walletAddr.slice(-4)}. Rien n'est signé sans ta confirmation explicite à chaque demande.
@@ -8267,7 +8282,7 @@ function AppContent({ themeMode, changeTheme }) {
               <TouchableOpacity style={[st.settings_row, { flex: 1, justifyContent: 'center', marginRight: 8 }]} onPress={handleWcRejectProposal}>
                 <Text style={{ color: T.red, fontWeight: '700' }}>Refuser</Text>
               </TouchableOpacity>
-              <AnimPressable style={[st.green_btn, { flex: 1 }]} onPress={handleWcApproveProposal}>
+              <AnimPressable style={[st.green_btn, { flex: 1, opacity: verifSite.bloquer ? 0.4 : 1 }]} onPress={handleWcApproveProposal} disabled={verifSite.bloquer}>
                 <Text style={st.green_btn_txt}>Connecter</Text>
               </AnimPressable>
             </View>
@@ -8348,7 +8363,18 @@ function AppContent({ themeMode, changeTheme }) {
             {(() => {
               // Quel site demande cette signature (avant le 24/11/2026 : non affiche).
               const site = siteDemandeur(wcSessions, wcRequest?.topic);
-              return <Text style={[st.settings_row_sub, { marginBottom: 4, color: site.connu ? T.text : T.red, fontWeight: '700' }]} numberOfLines={2}>Demandé par : {site.texte}</Text>;
+              const ligne = <Text style={[st.settings_row_sub, { marginBottom: 4, color: site.connu ? T.text : T.red, fontWeight: '700' }]} numberOfLines={2}>Demandé par : {site.texte}</Text>;
+              // Adresse reelle de la page qui envoie CETTE demande, selon WalletConnect.
+              const verifSite = verificationSite(wcRequest?.verifyContext);
+              if (!verifSite.alerte) return ligne;
+              return (
+                <>
+                  {ligne}
+                  <View style={[st.warning_box, { marginBottom: 8, borderColor: T.red }]}>
+                    <Text style={[st.warning_txt, { color: T.red, fontWeight: '700' }]}>{verifSite.alerte}</Text>
+                  </View>
+                </>
+              );
             })()}
             <Text style={[st.settings_row_sub, { marginBottom: 10 }]}>Réseau : {network}</Text>
             <View style={st.alert_form}>{detail}</View>
@@ -8375,7 +8401,7 @@ function AppContent({ themeMode, changeTheme }) {
               <TouchableOpacity style={[st.settings_row, { flex: 1, justifyContent: 'center', marginRight: 8 }]} onPress={handleWcRejectRequest} disabled={wcRequestLoading}>
                 <Text style={{ color: T.red, fontWeight: '700' }}>Refuser</Text>
               </TouchableOpacity>
-              <AnimPressable style={[st.green_btn, { flex: 1, opacity: (wcRequestLoading || method === 'eth_sign' || (method === 'eth_sendTransaction' && !wcSimResult && !wcSimExpired)) ? 0.7 : 1 }]} onPress={handleWcApproveRequest} disabled={wcRequestLoading || method === 'eth_sign' || (method === 'eth_sendTransaction' && !wcSimResult && !wcSimExpired)}>
+              <AnimPressable style={[st.green_btn, { flex: 1, opacity: (wcRequestLoading || method === 'eth_sign' || verificationSite(wcRequest?.verifyContext).bloquer || (method === 'eth_sendTransaction' && !wcSimResult && !wcSimExpired)) ? 0.7 : 1 }]} onPress={handleWcApproveRequest} disabled={wcRequestLoading || method === 'eth_sign' || verificationSite(wcRequest?.verifyContext).bloquer || (method === 'eth_sendTransaction' && !wcSimResult && !wcSimExpired)}>
                 {wcRequestLoading ? <ActivityIndicator color="#000" /> : <Text style={st.green_btn_txt}>Signer</Text>}
               </AnimPressable>
             </View>
