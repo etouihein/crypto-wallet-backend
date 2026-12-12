@@ -91,6 +91,8 @@ import { etape } from './lib/parcours';
 import { exporterKeystoreAvecPin } from './lib/sauvegarde';
 // Frein anti-essais du PIN, commun a toutes les saisies : lib/essaisPin.js
 import { delaiApresEchecs, messageAttentePin } from './lib/essaisPin';
+// Phrase notee / keystore exporte : suivis par compte (lib/etapesSauvegarde.js)
+import { faitPour, marquerFait, migrerAncienneValeur, ANCIENNE_VALEUR } from './lib/etapesSauvegarde';
 // Documents legaux et FAQ de l'accueil (textes longs) : lib/contenus.js
 import { LEGAL_DOCS, LANDING_FAQ } from './lib/contenus';
 import { ethers } from 'ethers';
@@ -898,12 +900,6 @@ const loadExperienceMode = async () => {
 };
 const saveExperienceMode = async (mode) => {
   try { await AsyncStorage.setItem(EXPERIENCE_MODE_KEY, mode); } catch { /* rien à faire */ }
-};
-const loadFlag = async (key) => {
-  try { return (await AsyncStorage.getItem(key)) === '1'; } catch { return false; }
-};
-const saveFlag = async (key) => {
-  try { await AsyncStorage.setItem(key, '1'); } catch { /* rien à faire */ }
 };
 
 // Parrainage : code de qui a invité cet appareil, capté une seule fois (à la
@@ -2041,8 +2037,18 @@ function AppContent({ themeMode, changeTheme }) {
   const [unlockedMnemonic, setUnlockedMnemonic]     = useState(null);
   const [biometricEnabled, setBiometricEnabled]     = useState(false);
   const [experienceMode, setExperienceMode]         = useState('advanced');
-  const [seedBackedUp, setSeedBackedUp]             = useState(false);
-  const [keystoreExported, setKeystoreExported]     = useState(false);
+  // Valeurs stockees brutes ; l'etape n'est « faite » que pour le compte
+  // affiche (lib/etapesSauvegarde.js), plus pour tout l'appareil.
+  const [etapesSauvegarde, setEtapesSauvegarde]     = useState({ [SEED_BACKED_UP_KEY]: null, [KEYSTORE_EXPORTED_KEY]: null });
+  const seedBackedUp = faitPour(etapesSauvegarde[SEED_BACKED_UP_KEY], walletSession?.address);
+  const keystoreExported = faitPour(etapesSauvegarde[KEYSTORE_EXPORTED_KEY], walletSession?.address);
+  const noterEtapeSauvegarde = useCallback((cleStockage, adresse) => {
+    setEtapesSauvegarde((prev) => {
+      const valeur = marquerFait(prev[cleStockage], adresse);
+      if (valeur) AsyncStorage.setItem(cleStockage, valeur).catch(() => {});
+      return { ...prev, [cleStockage]: valeur };
+    });
+  }, []);
   const [profileEmailInput, setProfileEmailInput]   = useState('');
   const [profileEmailSaved, setProfileEmailSaved]   = useState('');
   const [profileEmailSaving, setProfileEmailSaving] = useState(false);
@@ -2992,8 +2998,7 @@ function AppContent({ themeMode, changeTheme }) {
       setExportPinInput('');
       setExportPassphraseInput('');
       setExportPassphraseConfirm('');
-      setKeystoreExported(true);
-      saveFlag(KEYSTORE_EXPORTED_KEY);
+      noterEtapeSauvegarde(KEYSTORE_EXPORTED_KEY, walletSession.address);
       await effacerEchecsPin();
     } catch (err) {
       setExportPinInput('');
@@ -3003,7 +3008,7 @@ function AppContent({ themeMode, changeTheme }) {
     } finally {
       setExportPassphraseLoading(false);
     }
-  }, [unlockedPrivateKey, walletSession, isDuressMode, exportPinInput, exportPassphraseInput, exportPassphraseConfirm, copyToClipboard, pinLockedUntil, noterEchecPin, effacerEchecsPin]);
+  }, [unlockedPrivateKey, walletSession, isDuressMode, exportPinInput, exportPassphraseInput, exportPassphraseConfirm, copyToClipboard, pinLockedUntil, noterEchecPin, effacerEchecsPin, noterEtapeSauvegarde]);
 
   // Revérifie le PIN (déchiffre réellement le keystore, ne compare aucun code
   // en clair — même principe que attemptUnlock) avant de révéler la phrase de
@@ -4566,12 +4571,28 @@ function AppContent({ themeMode, changeTheme }) {
       if (rec.lockedUntil > Date.now()) setPinLockedUntil(rec.lockedUntil);
     }).catch(() => {});
   }, []);
+  // Etapes de sauvegarde (natif) : lues une fois les comptes charges, pour
+  // convertir l'ancien drapeau commun « 1 » en la liste des comptes presents.
+  useEffect(() => {
+    if (Platform.OS === 'web' || !sessionLoaded) return;
+    let annule = false;
+    const adresses = accounts.map((a) => a.address);
+    Promise.all([SEED_BACKED_UP_KEY, KEYSTORE_EXPORTED_KEY].map(async (k) => {
+      let brute = null;
+      try { brute = await AsyncStorage.getItem(k); } catch { brute = null; }
+      const valeur = migrerAncienneValeur(brute, adresses);
+      if (brute === ANCIENNE_VALEUR) {
+        try { if (valeur) await AsyncStorage.setItem(k, valeur); else await AsyncStorage.removeItem(k); } catch { /* rien a faire */ }
+      }
+      return [k, valeur];
+    })).then((paires) => { if (!annule) setEtapesSauvegarde(Object.fromEntries(paires)); });
+    return () => { annule = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule lecture, comptes charges
+  }, [sessionLoaded]);
   // Réglages locaux lus une seule fois au montage (natif uniquement). Face ID
   // est lu plus bas, pour le compte affiché.
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    loadFlag(SEED_BACKED_UP_KEY).then(setSeedBackedUp);
-    loadFlag(KEYSTORE_EXPORTED_KEY).then(setKeystoreExported);
     loadHideBalance().then(setBalanceHidden);
     loadHideZeroBalances().then(setHideZeroBalances);
     loadCardWaitlist().then((email) => { setCardWaitlistJoined(email); setCardWaitlistEmail(email); });
@@ -6446,8 +6467,7 @@ function AppContent({ themeMode, changeTheme }) {
       setSeedQuiz(null);
       setSeedQuizError(null);
       setPendingMnemonic(null);
-      setSeedBackedUp(true);
-      saveFlag(SEED_BACKED_UP_KEY);
+      noterEtapeSauvegarde(SEED_BACKED_UP_KEY, walletSession?.address);
       if (isFirstTimeMnemonicBackup) {
         setIsFirstTimeMnemonicBackup(false);
         setOnboardingStep(0);
