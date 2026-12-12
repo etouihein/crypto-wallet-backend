@@ -8,6 +8,7 @@ const helmet       = require('helmet');
 const rateLimit    = require('express-rate-limit');
 
 const walletRoutes = require('./src/routes/wallet');
+const { erreurPourJournal } = require('./src/journal');
 
 // Filet de sécurité process-level : sans ça, une seule exception non
 // rattrapée (une promesse rejetée sans .catch quelque part, par exemple)
@@ -17,11 +18,13 @@ const walletRoutes = require('./src/routes/wallet');
 // requête ou un corps de requête sensible) et on ne quitte le process que
 // sur uncaughtException (l'état de l'app peut être corrompu à ce stade —
 // convention Node standard) : Railway relance le process automatiquement.
+// Le message passe par erreurPourJournal (src/journal.js) : une erreur
+// d'ethers v5 y recopie l'adresse du noeud, cle Alchemy comprise.
 process.on('unhandledRejection', (reason) => {
-  console.error('Promesse rejetée non gérée :', reason instanceof Error ? reason.message : String(reason));
+  console.error('Promesse rejetée non gérée :', erreurPourJournal(reason));
 });
 process.on('uncaughtException', (err) => {
-  console.error('Exception non rattrapée — arrêt pour redémarrage propre :', err.message);
+  console.error('Exception non rattrapée — arrêt pour redémarrage propre :', erreurPourJournal(err));
   process.exit(1);
 });
 
@@ -191,7 +194,7 @@ app.use((err, req, res, next) => {
   if (err?.type === 'entity.too.large') {
     return res.status(413).json({ success: false, error: 'Requête trop volumineuse.' });
   }
-  console.error('Erreur non gérée sur une route :', err?.message);
+  console.error('Erreur non gérée sur une route :', erreurPourJournal(err));
   res.status(500).json({ success: false, error: 'Erreur serveur, réessaie dans un instant.' });
 });
 
