@@ -89,6 +89,8 @@ import { messageProfilEmail } from './lib/profilEmail';
 // Parcours anonyme (web) : nom de l'etape seulement, voir lib/parcours.js
 import { etape } from './lib/parcours';
 import { exporterKeystoreAvecPin } from './lib/sauvegarde';
+// Code de detresse unique, un PIN par compte : lib/codeDetresseComptes.js
+import { codeOuvreUnCompte, estLeCodeDeDetresse } from './lib/codeDetresseComptes';
 // Frein anti-essais du PIN, commun a toutes les saisies : lib/essaisPin.js
 import { delaiApresEchecs, messageAttentePin } from './lib/essaisPin';
 // Documents legaux et FAQ de l'accueil (textes longs) : lib/contenus.js
@@ -3146,6 +3148,15 @@ function AppContent({ themeMode, changeTheme }) {
       setPinStage('choose');
       return;
     }
+    // Le PIN d'un compte ne doit jamais etre le code de detresse : sinon ce
+    // compte ne s'ouvrirait plus (lib/codeDetresseComptes.js).
+    if (estLeCodeDeDetresse(pin, await loadDuressPinRecord(), hashDuressPin)) {
+      setPinError('Ce code est ton code de détresse : choisis un code différent pour ce compte.');
+      setPinCode('');
+      setPendingPinDigits('');
+      setPinStage('choose');
+      return;
+    }
     setIsVerifyingPin(true);
     try {
       const encryptedKeystore = await localWallet.encryptWalletKeystore(pendingWalletForPin, pin);
@@ -4166,12 +4177,11 @@ function AppContent({ themeMode, changeTheme }) {
     // Phase 6 (audit M10) : refuser un code de détresse qui déchiffre le
     // keystore — sinon ce serait le vrai PIN, et le vrai wallet ne
     // s'ouvrirait plus jamais (le leurre est testé avant le déchiffrement).
-    if (walletSession?.encryptedKeystore) {
-      try {
-        await localWallet.decryptWalletKeystore(walletSession.encryptedKeystore, duressSetupInput);
-        setDuressSetupError('Ce code est ton vrai PIN : il ouvrirait le vrai wallet, pas un leurre. Choisis un code différent.');
-        return;
-      } catch { /* ne déchiffre pas : bon candidat pour un leurre */ }
+    // Tous les comptes de l'appareil, pas seulement celui affiche : le code
+    // de detresse est commun, chaque compte a son PIN (lib/codeDetresseComptes.js).
+    if (await codeOuvreUnCompte(duressSetupInput, [walletSession, ...accounts], localWallet.decryptWalletKeystore)) {
+      setDuressSetupError('Ce code est le PIN d\'un de tes comptes : il ouvrirait un vrai wallet, pas un leurre. Choisis un code différent.');
+      return;
     }
     // Un code de détresse identique au vrai PIN n'aurait aucun sens (on ne
     // peut pas les distinguer à la saisie) — on ne peut pas comparer au
