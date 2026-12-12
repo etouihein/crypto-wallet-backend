@@ -95,14 +95,46 @@ async function removeApproval(walletAddress, id) {
   await saveAll(all);
 }
 
+// NFT « un par un » (ERC-721) : sa fonction approve(adresse, numero) a le
+// MEME code que approve(adresse, montant) d'un jeton (audit zone 6,
+// 12/12/2026). Une autorisation donnee a un site sur LE NFT n°1234 etait
+// donc enregistree comme un jeton (montant « 1234 ») et « revoquee » par
+// approve(site, 0) : ce qui AUTORISE le site sur le NFT n°0 (si on le
+// possede, l'app affichait « ✓ Autorisation révoquée ») et laisse le
+// n°1234 autorise. La bonne revocation d'un ERC-721 est
+// approve(0x000…0, numero). On demande au contrat s'il est un ERC-721
+// (ERC-165) ; reseau injoignable -> erreur, jamais de revocation au hasard.
+const ERC721_INTERFACE_ID = '0x80ac58cd';
+const ERC165_ABI = 'function supportsInterface(bytes4 interfaceId) view returns (bool)';
+async function estNftErc721(provider, tokenAddress) {
+  const iface = new ethers.utils.Interface([ERC165_ABI]);
+  let reponse;
+  try {
+    reponse = await provider.call({ to: tokenAddress, data: iface.encodeFunctionData('supportsInterface', [ERC721_INTERFACE_ID]) });
+  } catch (err) {
+    if (err && (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT')) throw err;
+    return false; // pas de supportsInterface : un jeton ERC-20
+  }
+  try { return iface.decodeFunctionResult('supportsInterface', reponse)[0] === true; } catch { return false; }
+}
+
 // Signe + diffuse la transaction de révocation, retourne le hash. Ne met
 // PAS à jour le stockage local (appelant → markRevoked après confirmation).
-async function revokeApproval({ privateKey, network, tokenAddress, spender, isNft }) {
+// amount : montant enregistre (pour un ERC-721, c'est le numero du NFT).
+async function revokeApproval({ privateKey, network, tokenAddress, spender, isNft, amount }) {
   const wallet = new ethers.Wallet(privateKey, getProvider(network));
   const iface = new ethers.utils.Interface([isNft ? REVOKE_ABI.setApprovalForAll : REVOKE_ABI.approve]);
-  const data = isNft
-    ? iface.encodeFunctionData('setApprovalForAll', [spender, false])
-    : iface.encodeFunctionData('approve', [spender, 0]);
+  let data;
+  if (isNft) {
+    data = iface.encodeFunctionData('setApprovalForAll', [spender, false]);
+  } else if (await estNftErc721(wallet.provider, tokenAddress)) {
+    let numero;
+    try { numero = ethers.BigNumber.from(amount); } catch { numero = null; }
+    if (!numero) throw new Error('Numéro du NFT inconnu : révoque cette autorisation depuis le site de la collection.');
+    data = iface.encodeFunctionData('approve', [ethers.constants.AddressZero, numero]);
+  } else {
+    data = iface.encodeFunctionData('approve', [spender, 0]);
+  }
   const populated = await wallet.populateTransaction({ to: tokenAddress, data });
   const signed = await wallet.signTransaction(populated);
   const sent = await wallet.provider.sendTransaction(signed);
