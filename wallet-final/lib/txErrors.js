@@ -25,6 +25,12 @@ function humanizeTxError(err) {
   if (/timeout|network ?error|ECONNABORTED/i.test(raw)) {
     return 'Le réseau ne répond pas — réessaie dans un instant.';
   }
+  // Diffusion dont le serveur ne sait pas si elle est partie (504 incertain,
+  // 13/12/2026) : surtout pas « tes fonds ne sont pas concernes ».
+  const incertain = err?.response?.data;
+  if (incertain && incertain.incertain === true && typeof incertain.error === 'string' && incertain.error.trim()) {
+    return incertain.error.trim().slice(0, 240);
+  }
   // Erreur HTTP d'axios : « Request failed with status code 503 » s'affichait
   // tel quel à l'utilisateur. Serveur en panne ou surchargé → message clair.
   const httpStatus = err?.response?.status || Number((raw.match(/status code (\d{3})/i) || [])[1]);

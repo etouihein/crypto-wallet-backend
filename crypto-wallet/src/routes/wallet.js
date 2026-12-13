@@ -1804,6 +1804,9 @@ router.get('/payments/sell-status/:reference', sensitiveLimiter, async (req, res
 // signée côté client (jamais de clé privée ici) et la relaie telle quelle au
 // réseau. Cette route ne construit ni ne signe rien ; une transaction signée
 // est de toute façon une donnée publique dès l'instant où elle est diffusée.
+// Diffusion dont la reponse est perdue ou « deja recue » : 504, l'app dit
+// « envoi peut-etre parti » au lieu de « erreur » (voir src/diffusionIncertaine.js).
+const { erreurIncertaine, reponseIncertaine, MESSAGE_INCERTAIN } = require('../diffusionIncertaine');
 router.post('/tx/broadcast', diffusionLimiter, async (req, res) => {
   try {
     const { rawTx, network = 'ethereum' } = req.body;
@@ -1844,6 +1847,11 @@ router.post('/tx/broadcast', diffusionLimiter, async (req, res) => {
     // Message générique côté client : le message brut du provider (RPC)
     // ne remonte plus dans la réponse (il reste dans les logs serveur).
     console.error('Broadcast error:', erreurPourJournal(error));
+    if (erreurIncertaine(error)) {
+      let txHash;
+      try { txHash = ethers.utils.parseTransaction(req.body.rawTx).hash; } catch { txHash = undefined; }
+      return res.status(504).json({ success: false, incertain: true, txHash, error: MESSAGE_INCERTAIN });
+    }
     res.status(400).json({ success: false, error: 'Diffusion de la transaction impossible.' });
   }
 });
@@ -1865,6 +1873,7 @@ router.post('/tx/broadcast-solana', diffusionLimiter, async (req, res) => {
     // Phase 6 : message générique au client, détail dans les logs serveur
     // uniquement (comme /tx/broadcast) — pas de fuite d'infra.
     console.error('Solana broadcast error:', erreurPourJournal(error));
+    if (erreurIncertaine(error)) return res.status(504).json({ success: false, incertain: true, error: MESSAGE_INCERTAIN });
     res.status(400).json({ success: false, error: 'Diffusion de la transaction Solana impossible.' });
   }
 });
@@ -1887,11 +1896,13 @@ router.post('/tx/broadcast-bitcoin', diffusionLimiter, async (req, res) => {
       // Phase 6 : message générique au client, détail dans les logs serveur
       // uniquement (comme /tx/broadcast) — pas de fuite d'infra.
       console.error('Bitcoin broadcast error (Blockstream):', masquerSecrets(text));
+      if (reponseIncertaine(response.status, text)) return res.status(504).json({ success: false, incertain: true, error: MESSAGE_INCERTAIN });
       return res.status(400).json({ success: false, error: 'Diffusion de la transaction Bitcoin impossible.' });
     }
     res.json({ success: true, txHash: text.trim(), network: 'bitcoin' });
   } catch (error) {
     console.error('Bitcoin broadcast error:', erreurPourJournal(error));
+    if (erreurIncertaine(error)) return res.status(504).json({ success: false, incertain: true, error: MESSAGE_INCERTAIN });
     res.status(400).json({ success: false, error: 'Diffusion de la transaction Bitcoin impossible.' });
   }
 });
