@@ -59,11 +59,14 @@ const APP_API_KEYS = new Set(
 // limites s'il est plus grand ; chaque famille a aussi son propre reglage.
 const LIMITE_FENETRE_MS = 15 * 60 * 1000;
 const LIMITE_SENSIBLE_ENV = parseInt(process.env.SENSITIVE_RATE_LIMIT_MAX, 10) || 0;
+// IPv6 : une adresse compte pour son bloc /56 (voir src/cleClient.js).
+const { cleClient } = require('../cleClient');
 function limiteur(nomEnv, parDefaut) {
   const max = parseInt(process.env[nomEnv], 10) || Math.max(parDefaut, LIMITE_SENSIBLE_ENV);
   return rateLimit({
     windowMs: LIMITE_FENETRE_MS,
     max,
+    keyGenerator: cleClient,
     standardHeaders: true,
     legacyHeaders: false,
     message: { success: false, error: 'Trop de requêtes sensibles depuis cette IP — réessaie dans quelques minutes.' },

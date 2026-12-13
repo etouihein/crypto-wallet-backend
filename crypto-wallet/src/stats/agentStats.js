@@ -14,6 +14,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
+const { cleClient } = require('../cleClient');
 
 const TRANCHE_MS = 10 * 60 * 1000;
 const TRANCHES_GARDEES = 144; // 24 h
@@ -244,7 +245,7 @@ function monterStats(app, compteur, { env = process.env, getServices, now = () =
   const attendue = String(env.STATS_TOKEN_SHA256 || '').trim().toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(attendue)) return false;
   const router = express.Router();
-  router.use(rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false }));
+  router.use(rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: cleClient }));
   router.get('/agent', (req, res) => {
     const m = /^Bearer (\S+)$/.exec(req.get('authorization') || '');
     if (!m || !empreinteValide(attendue, m[1])) return res.status(401).json({ error: 'non autorise' });

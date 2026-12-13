@@ -11,6 +11,7 @@ const path = require('path');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const auth = require('./auth');
+const { cleClient } = require('../cleClient');
 const views = require('./views');
 
 const PERIODS = ['today', '7d', '30d', 'all', 'custom'];
@@ -63,7 +64,7 @@ function createAdminRouter({ passwordHash, getServices, now = () => Date.now(), 
     res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'nonce-${nonce}'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
     next();
   });
-  router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false }));
+  router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false, keyGenerator: cleClient }));
   router.use(express.urlencoded({ extended: false, limit: '4kb' }));
 
   const currentToken = (req) => {
@@ -88,7 +89,7 @@ function createAdminRouter({ passwordHash, getServices, now = () => Date.now(), 
   };
 
   // Limites de connexion : seuls les échecs comptent (skipSuccessfulRequests).
-  const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: loginMax, standardHeaders: true, legacyHeaders: false, skipSuccessfulRequests: true, handler: tooMany('Trop de tentatives. Réessaie dans 15 minutes.') });
+  const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: loginMax, standardHeaders: true, legacyHeaders: false, skipSuccessfulRequests: true, keyGenerator: cleClient, handler: tooMany('Trop de tentatives. Réessaie dans 15 minutes.') });
   const globalLoginLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: globalLoginMax, standardHeaders: false, legacyHeaders: false, skipSuccessfulRequests: true, keyGenerator: () => 'global', handler: tooMany('Connexions temporairement bloquées. Réessaie plus tard.') });
 
   router.get('/login', (req, res) => {
