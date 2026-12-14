@@ -3679,7 +3679,7 @@ function AppContent({ themeMode, changeTheme }) {
     try {
       const txHash = await approvals.revokeApproval({
         privateKey: unlockedPrivateKey, network: entry.network,
-        tokenAddress: entry.tokenAddress, spender: entry.spender, isNft: entry.isNft,
+        tokenAddress: entry.tokenAddress, spender: entry.spender, isNft: entry.isNft, amount: entry.amount,
       });
       await localWallet.waitForTx(txHash, entry.network);
       await approvals.markRevoked(walletAddr, entry.id);
