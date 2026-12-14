@@ -38,6 +38,13 @@
 #   jour un texte venu d'ailleurs (nom de token, actualite, dApp) reussissait a
 #   s'inserer dans la page : il ne pourrait pas lire le wallet deverrouille.
 #   Les connexions (API, noeuds, WalletConnect) et images restent ouvertes en https.
+# - Cross-Origin-Opener-Policy (12/12/2026, audit zone 11) : un site qui ouvre
+#   nexiawallet.com dans un nouvel onglet ne garde aucune prise sur lui ; il ne
+#   peut plus, une fois le wallet deverrouille, remplacer l'onglet par une copie
+#   piegee qui demande la phrase ("reverse tabnabbing"). Sans effet sur l'app :
+#   achat/vente partent dans le meme onglet, les liens exterieurs s'ouvrent deja
+#   sans lien de retour (noopener). Pas de COEP : il bloquerait les images
+#   des jetons/NFT et les polices venues d'autres sites.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' https://cloud.umami.is; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-src https:; worker-src 'self' blob:; media-src 'self' data: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000
@@ -45,3 +52,4 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(), geolocation=()
+  Cross-Origin-Opener-Policy: same-origin
