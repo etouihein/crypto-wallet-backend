@@ -47,6 +47,7 @@ import { buildInjectedProvider, trustedDappOrigin } from './lib/dappBrowserProvi
 import { siteDemandeur, montantNatifLisible, domaineVisible, domaineDe, siteDeConnexion } from './lib/affichageDemande';
 import { simulateTransaction, decodeKnownCall, analyzeTypedData } from './lib/txSimulation';
 import { verificationSite } from './lib/verificationSite';
+import { pageInchangee, MESSAGE_PAGE_CHANGEE } from './lib/pageDemandeur';
 import * as approvals from './lib/approvals';
 import { looksLikePoisonedAddress } from './lib/addressSafety';
 import * as swapSecurity from './lib/swapSecurity';
@@ -3853,6 +3854,13 @@ function AppContent({ themeMode, changeTheme }) {
   const handleDappBridgeApprove = useCallback(async () => {
     if (!dappBridgeRequest) return;
     const { id, method, params, origin } = dappBridgeRequest;
+    // La page affichee n'est plus celle qui a fait la demande (redirection
+    // pendant la lecture) : rien n'est signe, et le resultat n'est jamais
+    // remis a un autre site (voir lib/pageDemandeur.js).
+    if (!pageInchangee(origin, dappDisplayUrl || dappCurrentUrl || '')) {
+      setDappBridgeError(MESSAGE_PAGE_CHANGEE);
+      return;
+    }
     setDappBridgeLoading(true);
     setDappBridgeError(null);
     try {
@@ -3893,7 +3901,7 @@ function AppContent({ themeMode, changeTheme }) {
     } finally {
       setDappBridgeLoading(false);
     }
-  }, [dappBridgeRequest, walletAddr, unlockedPrivateKey, network, dappBridgeRespond, maybeRecordApproval]);
+  }, [dappBridgeRequest, walletAddr, unlockedPrivateKey, network, dappBridgeRespond, maybeRecordApproval, dappDisplayUrl, dappCurrentUrl]);
 
   const handleDappBridgeReject = useCallback(() => {
     if (!dappBridgeRequest) return;
