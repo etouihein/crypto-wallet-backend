@@ -64,6 +64,7 @@ import { DESIGN_TOKENS } from './lib/designTokens';
 import { humanizeTxError, diffusionIncertaine } from './lib/txErrors';
 import { messageErreurImport } from './lib/importErreur';
 import { MESSAGE_DEMANDE_OCCUPEE, nouvelleDemandeAcceptee } from './lib/demandeUnique';
+import { origineMessageDapp } from './lib/origineMessageDapp';
 // Donnee d'un site qui n'est pas du texte : avertissement au lieu d'un plantage.
 import { texteAffichable, messageASignerLisible } from './lib/donneeAffichable';
 import { DARK_THEME, LIGHT_THEME, ThemeContext, useTheme } from './lib/theme';
@@ -3819,7 +3820,12 @@ function AppContent({ themeMode, changeTheme }) {
     try { msg = JSON.parse(event.nativeEvent.data); } catch { return; }
     if (!msg || msg.source !== 'nexiawallet-provider') return;
     const { id, method, params } = msg;
-    const origin = dappTrustedOrigin();
+    // Origine du cadre qui a VRAIMENT envoye le message (adresse native,
+    // event.nativeEvent.url) : un cadre d'un autre site (pub, widget) ou une
+    // page en train de partir ailleurs est ignore, jamais etiquete avec le
+    // site affiche (voir lib/origineMessageDapp.js).
+    const { ignorer, origine: origin } = origineMessageDapp(event?.nativeEvent?.url, dappDisplayUrl || dappCurrentUrl || '');
+    if (ignorer) return;
 
     if (method === 'eth_chainId') {
       return dappBridgeRespond(id, null, '0x' + localWallet.getNetworkConfig(network).chainId.toString(16));
@@ -3848,7 +3854,7 @@ function AppContent({ themeMode, changeTheme }) {
     dappBridgeRequestRef.current = demande;
     setDappBridgeError(null);
     setDappBridgeRequest(demande);
-  }, [dappConnectedOrigins, walletAddr, network, dappBridgeRespond, dappTrustedOrigin]);
+  }, [dappConnectedOrigins, walletAddr, network, dappBridgeRespond, dappDisplayUrl, dappCurrentUrl]);
 
   const handleDappBridgeApprove = useCallback(async () => {
     if (!dappBridgeRequest) return;
