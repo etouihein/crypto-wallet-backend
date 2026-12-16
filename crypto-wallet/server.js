@@ -106,6 +106,10 @@ const compteurRequetes = creerCompteur({
 compteurRequetes.demarrerEnregistrement();
 app.use(compteurRequetes.middleware);
 monterStats(app, compteurRequetes);
+// Rapports du bot de trading PERSONNEL de Pablo (POST /bot/rapport, sens unique,
+// protégé par jeton, absent tant que BOT_REPORT_TOKEN_SHA256 n'est pas défini).
+// Affichés dans la page admin (ADMIN_PATH/bot). Voir src/admin/tradingBot.js.
+require('./src/admin/tradingBot').monterRapportBot(app);
 
 // Configuration des Middlewares globaux
 app.use(cors({ origin: corsOriginCheck }));

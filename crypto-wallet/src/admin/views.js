@@ -65,6 +65,8 @@ select, input { font:inherit; font-size:14px; padding:6px 8px; border:1px solid 
 .notice { background:var(--warn-soft); color:var(--warn); border-radius:8px; padding:10px 12px; margin:12px 0; }
 .login { max-width:360px; margin:12vh auto; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:24px; }
 .login input { width:100%; margin:8px 0 14px; }
+.up { color:var(--accent); } .down { color:var(--bad); }
+.chart .line { fill:none; stroke:var(--accent); stroke-width:2; } .chart .grid { stroke:var(--line); }
 `;
 
 function layout({ nonce, title, body }) {
@@ -217,6 +219,7 @@ ${c.lines.map((l) => `<tr><td></td><td>${esc(l.symbol)}</td><td class="r num">${
 <div><h1>NexiaWallet · Revenus</h1><div class="muted">Commissions réellement encaissées on-chain · adresse de collecte <code>${esc(d.feeAddress)}</code></div></div>
 <div class="actions">${runPill}
 <form method="post" action="${esc(d.base)}/indexer/run"><button type="submit">Lancer l'indexeur</button></form>
+<a class="btn" href="${esc(d.base)}/bot">Bot de trading</a>
 <a class="btn" href="${esc(d.base)}/backup.db">Sauvegarde de la base</a>
 <form method="post" action="${esc(d.base)}/logout"><button type="submit">Se déconnecter</button></form></div>
 </header>
@@ -248,4 +251,77 @@ ${d.runs.length ? `<h3>Derniers passages</h3><table><tbody>${d.runs.map((r) => `
   });
 }
 
-module.exports = { esc, loginPage, errorPage, dashboardPage, queryString };
+
+// ---------------------------------------------------------------- bot de trading
+const num2 = (n, d = 2) => (n === null || n === undefined ? '—' : esc(new Intl.NumberFormat('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }).format(n)));
+const signe = (n, d = 2) => (n === null || n === undefined ? '—' : `<span class="${n >= 0 ? 'up' : 'down'}">${n > 0 ? '+' : ''}${num2(n, d)}</span>`);
+// prix : assez de chiffres significatifs pour les petites cryptos (0,0000035)
+const prix = (n) => {
+  if (n === null || n === undefined) return '—';
+  const a = Math.abs(n);
+  const d = a >= 1000 ? 1 : a >= 1 ? 2 : Math.min(10, 2 - Math.floor(Math.log10(a || 1)) + 2);
+  return num2(n, d);
+};
+
+function courbeBot(points, devise) {
+  if (points.length < 2) return '<div class="panel"><p class="empty">La courbe apparaîtra après quelques minutes de rapports.</p></div>';
+  const w = 900; const h = 220; const padL = 60; const padB = 26; const padT = 12;
+  const vs = points.map((p) => p.v); let lo = Math.min(...vs); let hi = Math.max(...vs);
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const t0 = points[0].t; const t1 = points[points.length - 1].t || t0 + 1;
+  const x = (t) => padL + ((t - t0) / Math.max(1, t1 - t0)) * (w - padL - 8);
+  const y = (v) => padT + ((hi - v) / (hi - lo)) * (h - padT - padB);
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  const yTicks = [hi - pad, (hi + lo) / 2, lo + pad].map((v) => `<line class="grid" x1="${padL}" x2="${w - 8}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text x="${padL - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${num2(v)}</text>`).join('');
+  const xTicks = [[t0, 'start'], [(t0 + t1) / 2, 'middle'], [t1, 'end']].map(([t, a]) => `<text x="${x(t).toFixed(1)}" y="${h - 6}" text-anchor="${a}">${esc(dateFmt.format(new Date(t)))}</text>`).join('');
+  return `<div class="panel chart"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Capital du bot (${esc(devise)}) sur 48 heures">
+${yTicks}${xTicks}<path class="line" d="${d}"><title>Capital (${esc(devise)})</title></path></svg></div>`;
+}
+
+function botPage({ base, nonce, rapport, points, nowMs }) {
+  const head = `<header class="top"><div><h1>NexiaWallet · Bot de trading</h1>
+<div class="muted">Ton bot personnel (sur ton PC) envoie ici un résumé chaque minute. Lecture seule : cette page ne peut donner aucun ordre.</div></div>
+<div class="actions"><a class="btn" href="${esc(base)}/">← Revenus</a>
+<form method="post" action="${esc(base)}/logout"><button type="submit">Se déconnecter</button></form></div></header>`;
+  if (!rapport) {
+    return layout({ nonce, title: 'Bot de trading', body: `${head}<div class="panel"><p class="empty">Aucun rapport reçu pour l'instant.<br>
+Sur le PC : lance <code>configurer-nexia.bat</code> dans le dossier du bot, puis relance le bot.</p></div>` });
+  }
+  const q = rapport.capital.devise;
+  const ageMin = Math.floor((nowMs - rapport.recu_le) / 60000);
+  const etat = ageMin > 5 ? `<span class="pill bad">aucune nouvelle depuis ${ageMin} min : bot arrêté ou PC éteint</span>`
+    : rapport.etat.ip_bloquee ? '<span class="pill bad">OKX refuse la connexion : adresse IP à mettre à jour sur la clé</span>'
+    : rapport.etat.arret_urgence ? `<span class="pill bad">arrêt d'urgence : ${esc(rapport.etat.arret_urgence)}</span>`
+    : rapport.etat.pause ? '<span class="pill warn">en pause</span>'
+    : '<span class="pill">en marche</span>';
+  const k = (label, html, sub = '') => `<div class="kpi"><div class="label">${esc(label)}</div><div class="usd num">${html}</div><div class="muted num">${sub}</div></div>`;
+  const r = rapport.resultats;
+  const positions = rapport.positions.length ? `<table><thead><tr><th>Crypto</th><th>Type</th><th>Sens</th><th class="r">Entrée</th><th class="r">Prix</th><th class="r">Stop</th><th class="r">Objectif</th><th class="r">Mise</th><th class="r">Résultat (${esc(q)})</th></tr></thead><tbody>
+${rapport.positions.map((p) => `<tr><td><b>${esc(p.crypto)}</b></td><td>${p.type === 'levier' ? `levier${p.levier ? ` ×${num2(p.levier, 0)}` : ''}` : 'bot'}</td>
+<td>${p.sens === 'hausse' ? '<span class="up">▲ hausse</span>' : '<span class="down">▼ baisse</span>'}</td>
+<td class="r num">${prix(p.entree)}</td><td class="r num">${prix(p.prix)}</td><td class="r num">${prix(p.stop)}</td><td class="r num">${prix(p.objectif)}</td>
+<td class="r num">${num2(p.mise)}</td><td class="r num">${signe(p.resultat)}${p.resultat_pct === null ? '' : ` <span class="muted">(${signe(p.resultat_pct)} %)</span>`}</td></tr>`).join('')}
+</tbody></table>` : '<p class="empty">Aucune position ouverte.</p>';
+  const trades = rapport.derniers_trades.length ? `<table><thead><tr><th>Date</th><th>Crypto</th><th>Type</th><th class="r">Résultat (${esc(q)})</th></tr></thead><tbody>
+${rapport.derniers_trades.map((t) => `<tr><td class="num">${t.date ? esc(dateFmt.format(new Date(t.date))) : '—'}</td><td>${esc(t.crypto)}</td><td>${t.type === 'levier' ? 'levier' : 'bot'}</td><td class="r num">${signe(t.resultat)}</td></tr>`).join('')}
+</tbody></table>` : '<p class="empty">Pas encore de trade fermé.</p>';
+  return layout({
+    nonce,
+    title: 'Bot de trading',
+    body: `${head}
+<p>${etat} <span class="muted">· dernier rapport ${esc(dateFmt.format(new Date(rapport.recu_le)))} · ${rapport.mode === 'live' ? 'argent réel' : 'simulation (argent fictif)'}</span></p>
+<section class="kpis">
+${k('Capital', `${num2(rapport.capital.total)} ${esc(q)}`, `disponible ${num2(rapport.capital.disponible)} · baisse depuis le plus haut ${num2(rapport.capital.baisse_pct, 1)} %`)}
+${k("Aujourd'hui", signe(r.jour), `semaine ${signe(r.semaine)} · mois ${signe(r.mois)}`)}
+${k('Bot automatique (total)', signe(r.total), 'trades du bot, frais compris')}
+${k('Trades à levier (total)', signe(r.levier_realise), 'X-Perps fermés, frais compris')}
+</section>
+<h2>Capital sur 48 heures (${esc(q)})</h2>${courbeBot(points, q)}
+<h2>Positions ouvertes</h2><div class="panel">${positions}</div>
+<h2>Derniers trades fermés</h2><div class="panel">${trades}</div>
+<p class="muted">Pour fermer une position ou déplacer un stop : Telegram ou l'interface du bot sur ton PC.</p>`,
+  });
+}
+
+module.exports = { esc, loginPage, errorPage, dashboardPage, queryString, botPage };
