@@ -83,6 +83,7 @@ import { erreurMontantEnvoi } from './lib/montantEnvoi';
 import { CLE_VENTE_COINBASE, venteAMemoriser, venteMemorisee, decisionEnvoiVente } from './lib/venteCoinbase';
 import { maxSolEnvoyableTexte } from './lib/loyerSolana';
 import { risqueDestinationSolana } from './lib/destinationSolana';
+import { montantCryptoDepuisDevise } from './lib/montantDevise';
 import { actusCrypto } from './lib/actusCrypto';
 import { montantActivite } from './lib/montantActivite';
 import { creerSuiviDemandes } from './lib/derniereDemande';
@@ -5390,6 +5391,7 @@ function AppContent({ themeMode, changeTheme }) {
     setSendToken(lastSend.token);
     setSendAddress(lastSend.address);
     setSendAmount(lastSend.amount);
+    setSendAmountMode('crypto'); // montant repris en crypto : pas de champ devise perime
     setShowSend(true);
   }, [lastSend]);
 
@@ -7428,13 +7430,19 @@ function AppContent({ themeMode, changeTheme }) {
   const setSendFiatAmount = (fiatStrRaw) => {
     const fiatStr = normalizeDecimalInput(fiatStrRaw);
     setSendAmountFiatInput(fiatStr);
-    const price = tokens[sendToken]?.price || 0;
-    const fiatNum = parseFloat(fiatStr) || 0;
-    const cryptoVal = (price > 0 && fxRate > 0) ? (fiatNum / fxRate) / price : 0;
     // Montant en crypto arrondi VERS LE BAS aux decimales du jeton : avant le
     // 23/11/2026, String(50 / 2800) donnait 0.017857142857142856, refuse a la
     // signature pour BTC, SOL, USDC et USDT (trop de decimales).
-    setSendAmount(cryptoVal ? montantVersTexte(cryptoVal, decimalesEnvoi(sendToken)) : '');
+    setSendAmount(montantCryptoDepuisDevise(fiatStr, tokens[sendToken]?.price, fxRate, sendToken));
+  };
+  // Changement de jeton : en mode devise, le montant en crypto est recalcule
+  // pour le NOUVEAU jeton (avant le 10/12/2026, "100 EUR" restait affiche mais
+  // la quantite de l'ancien jeton etait gardee : 108 USDC devenaient 108 ETH).
+  const choisirJetonEnvoi = (sym) => {
+    setSendToken(sym);
+    if (sendAmountMode === 'fiat') {
+      setSendAmount(montantCryptoDepuisDevise(sendAmountFiatInput, tokens[sym]?.price, fxRate, sym));
+    }
   };
   const toggleSendAmountMode = () => {
     if (sendAmountMode === 'crypto') {
@@ -7602,7 +7610,7 @@ function AppContent({ themeMode, changeTheme }) {
             <Text style={st.form_label}>Token</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 18 }}>
               {Object.entries(tokens).map(([sym, t]) => (
-                <TouchableOpacity key={sym} style={[st.tok_chip, sendToken === sym && st.tok_chip_on]} onPress={() => setSendToken(sym)}>
+                <TouchableOpacity key={sym} style={[st.tok_chip, sendToken === sym && st.tok_chip_on]} onPress={() => choisirJetonEnvoi(sym)}>
                   <CoinLogo logo={t.logo} icon={t.icon} size={24} />
                   <Text style={[st.tok_chip_txt, sendToken === sym && { color: T.text }]}>{sym}</Text>
                 </TouchableOpacity>
