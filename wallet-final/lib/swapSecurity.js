@@ -125,7 +125,12 @@ function validateZeroXQuote({ quote, sellAddress, buyAddress, taker, chainId, sl
     }
   }
   const buyAmount = quote.buyAmount != null ? String(quote.buyAmount) : null;
-  const minBuy = buyAmount ? minBuyAmount(buyAmount, slippageBps) : null;
+  let minBuy = buyAmount ? minBuyAmount(buyAmount, slippageBps) : null;
+  // Minimum annonce par 0x (quote.minBuyAmount) : s'il est plus bas que notre
+  // calcul, c'est LUI qu'on affiche. Avant le 16/12/2026, l'ecran montrait
+  // toujours buyAmount x slippage, meme si le devis garantissait moins.
+  const minDevis = quote.minBuyAmount != null ? bn(quote.minBuyAmount) : null;
+  if (minDevis && minBuy && minDevis.lt(minBuy)) minBuy = minDevis.toString();
   return { ok: errors.length === 0, errors, minBuyAmount: minBuy, buyAmount, gas: tx.gas != null ? String(tx.gas) : null, router: tx.to || null };
 }
 
