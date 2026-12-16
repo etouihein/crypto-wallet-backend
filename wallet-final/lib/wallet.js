@@ -782,20 +782,34 @@ async function getBitcoinFeeRate() {
   }
 }
 
+// Taille (vB) d'un envoi BTC, arrondie vers le haut : base 11 (10,5 reels),
+// 68 par piece depensee, 31 pour la monnaie rendue (bc1q), et la sortie du
+// destinataire selon SON type d'adresse (8 octets de montant + 1 de longueur
+// + le script : bc1q 31, 3... 32, 1... 34, bc1p et bc1q long 43).
+// Avant le 16/12/2026 : base 10 et 31 pour toutes les adresses. Les frais
+// tombaient sous le taux annonce ; a 1 sat/vB, sous le minimum de 1 sat/vB que
+// beaucoup de noeuds exigent (140 sats pour 141 a 153 vB) : envoi refuse.
+// Destinataire inconnu ou illisible : le plus grand type est compte.
+function tailleEnvoiBitcoin(nbPieces, destinataire) {
+  let sortie = 43;
+  try { sortie = 9 + bitcoin.address.toOutputScript(destinataire, BITCOIN_NETWORK).length; } catch { /* inconnu : 43 */ }
+  return 11 + nbPieces * 68 + sortie + 31;
+}
+
 // Montant maximum envoyable en BTC (bouton MAX) : tout le solde moins les
 // frais, calcules EXACTEMENT comme signBitcoinTransferTx (toutes les entrees,
 // 2 sorties), avec 1 sat/vB de marge si les frais montent entre le clic et
 // l'envoi. Avant le 22/11/2026, MAX mettait le solde entier : l'envoi
 // echouait toujours ("Fonds BTC insuffisants (montant + frais reseau)").
 // Renvoie 0 si le solde ne couvre pas les frais + le minimum du reseau.
-async function getBitcoinMaxSendable(mnemonic) {
+async function getBitcoinMaxSendable(mnemonic, to) {
   const keyPair = bitcoinKeyPairFromMnemonic(mnemonic);
   const { address } = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(keyPair.publicKey), network: BITCOIN_NETWORK });
   const utxos = await getBitcoinUtxos(address);
   if (!Array.isArray(utxos) || !utxos.length) return 0;
   const feeRate = (await getBitcoinFeeRate()) + 1;
   const totalSats = utxos.reduce((sum, u) => sum + u.value, 0);
-  const feeSats = Math.ceil((10 + utxos.length * 68 + 2 * 31) * feeRate);
+  const feeSats = Math.ceil(tailleEnvoiBitcoin(utxos.length, to) * feeRate);
   const maxSats = totalSats - feeSats;
   return maxSats >= 546 ? maxSats / 1e8 : 0;
 }
@@ -807,7 +821,7 @@ async function getBitcoinMaxSendable(mnemonic) {
 // a UNE seule piece : un wallet aux nombreux petits UTXO payait bien plus
 // que le montant affiche. Doit rester aligne sur signBitcoinTransferTx
 // (verifie par test/wallet.frais-btc.test.js). Renvoie aussi le taux utilise.
-async function estimateBitcoinTransferFee({ fromAddress, amountBtc }) {
+async function estimateBitcoinTransferFee({ fromAddress, to, amountBtc }) {
   const amountSats = Number(parseAmountUnits(amountBtc, 8));
   const utxos = await getBitcoinUtxos(fromAddress);
   const feeRate = await getBitcoinFeeRate();
@@ -818,7 +832,7 @@ async function estimateBitcoinTransferFee({ fromAddress, amountBtc }) {
   for (const utxo of sorted) {
     count += 1;
     inputSum += utxo.value;
-    estFeeSats = Math.ceil((10 + count * 68 + 2 * 31) * feeRate);
+    estFeeSats = Math.ceil(tailleEnvoiBitcoin(count, to) * feeRate);
     if (inputSum >= amountSats + estFeeSats) break;
   }
   if (!count || inputSum < amountSats + estFeeSats) return { ok: false, feeSats: estFeeSats, inputs: count, feeRate };
@@ -831,7 +845,7 @@ async function estimateBitcoinTransferFee({ fromAddress, amountBtc }) {
 // transaction sérialisée en hex, diffusée ensuite par le backend (POST
 // /wallet/tx/broadcast-bitcoin) exactement comme un rawTx EVM/Solana.
 // Sélection d'UTXOs simple (accumulation jusqu'à couvrir montant + frais) et
-// estimation de taille approximative (P2WPKH : ~68 vB/entrée, ~31 vB/sortie)
+// taille comptée par tailleEnvoiBitcoin (type d'adresse du destinataire)
 // — suffisant pour un wallet grand public, pas un optimiseur de frais.
 async function signBitcoinTransferTx({ mnemonic, to, amountBtc, fraisMaxSats }) {
   if (!isValidBitcoinAddress(to)) throw new Error("L'adresse Bitcoin de destination n'est pas valide.");
@@ -854,7 +868,7 @@ async function signBitcoinTransferTx({ mnemonic, to, amountBtc, fraisMaxSats }) 
   for (const utxo of sorted) {
     selected.push(utxo);
     inputSum += utxo.value;
-    estFeeSats = Math.ceil((10 + selected.length * 68 + 2 * 31) * feeRate);
+    estFeeSats = Math.ceil(tailleEnvoiBitcoin(selected.length, to) * feeRate);
     if (inputSum >= amountSats + estFeeSats) break;
   }
   if (inputSum < amountSats + estFeeSats) throw new Error('Fonds BTC insuffisants (montant + frais réseau).');

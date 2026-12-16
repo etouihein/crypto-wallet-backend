@@ -5896,8 +5896,8 @@ function AppContent({ themeMode, changeTheme }) {
       // vraiment (estimateBitcoinTransferFee, aligné sur la signature). Avant
       // le 23/11/2026 : frais d'une seule pièce, souvent bien sous le réel.
       try {
-        const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: bitcoinAddr, amountBtc: sendAmount });
-        const estSats = est.ok ? est.feeSats : Math.ceil((10 + 68 + 2 * 31) * est.feeRate);
+        const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: bitcoinAddr, to: sendAddress, amountBtc: sendAmount });
+        const estSats = est.ok ? est.feeSats : Math.ceil((11 + 68 + 2 * 31) * est.feeRate);
         // feeSats : plafond passe a la signature (frais montres = frais maximum payes).
         setSendFeeEstimate({ feeNative: (estSats / 1e8).toFixed(8), feeSats: estSats, nativeSymbol: 'BTC', approximate: true, tiers: null });
       } catch {
@@ -7766,7 +7766,7 @@ function AppContent({ themeMode, changeTheme }) {
                   let max;
                   let decimales = 8;
                   if (sendToken === 'BTC') {
-                    try { max = await localWallet.getBitcoinMaxSendable(unlockedMnemonic); } catch { max = 0; }
+                    try { max = await localWallet.getBitcoinMaxSendable(unlockedMnemonic, sendAddress); } catch { max = 0; }
                     if (!max) { showToast('Solde BTC trop faible pour couvrir les frais du réseau', 'error'); }
                   } else if (sendToken === 'SOL') {
                     // Tout moins les frais exacts : le compte finit a 0, seul

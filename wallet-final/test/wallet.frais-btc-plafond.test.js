@@ -40,7 +40,7 @@ function fraisPayes(rawTx) {
 
 test('taux monte entre l\'affichage et la signature : rien n\'est signe au-dela des frais montres', async () => {
   await avecTaux([10, 40], async () => {
-    const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: 'bc1qtest', amountBtc: '0.001' });
+    const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: 'bc1qtest', to: DEST, amountBtc: '0.001' });
     assert.equal(est.ok, true);
     let rawTx = null;
     let erreur = null;
@@ -51,14 +51,14 @@ test('taux monte entre l\'affichage et la signature : rien n\'est signe au-dela 
       assert.fail(`transaction signee avec ${fraisPayes(rawTx)} sats de frais pour ${est.feeSats} sats affiches`);
     }
     assert.equal(erreur.code, 'FRAIS_BTC_AUGMENTES');
-    assert.equal(erreur.fraisSats, Math.ceil((10 + 68 + 62) * 40));
+    assert.equal(erreur.fraisSats, Math.ceil((11 + 68 + 62) * 40));
     assert.match(erreur.message, /Rien n'a été envoyé/);
   });
 });
 
 test('taux inchange : les frais payes sont exactement ceux affiches', async () => {
   await avecTaux([12, 12], async () => {
-    const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: 'bc1qtest', amountBtc: '0.001' });
+    const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: 'bc1qtest', to: DEST, amountBtc: '0.001' });
     const { rawTx } = await localWallet.signBitcoinTransferTx({ mnemonic: MNEMONIC, to: DEST, amountBtc: '0.001', fraisMaxSats: est.feeSats });
     assert.equal(fraisPayes(rawTx), est.feeSats);
   });
@@ -66,7 +66,7 @@ test('taux inchange : les frais payes sont exactement ceux affiches', async () =
 
 test('taux en baisse : signature acceptee, frais payes inferieurs aux frais affiches', async () => {
   await avecTaux([20, 8], async () => {
-    const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: 'bc1qtest', amountBtc: '0.001' });
+    const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: 'bc1qtest', to: DEST, amountBtc: '0.001' });
     const { rawTx } = await localWallet.signBitcoinTransferTx({ mnemonic: MNEMONIC, to: DEST, amountBtc: '0.001', fraisMaxSats: est.feeSats });
     assert.ok(fraisPayes(rawTx) < est.feeSats);
   });
@@ -74,7 +74,7 @@ test('taux en baisse : signature acceptee, frais payes inferieurs aux frais affi
 
 test('les nouveaux frais renvoyes permettent de reconfirmer et d\'envoyer', async () => {
   await avecTaux([10, 40, 40], async () => {
-    const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: 'bc1qtest', amountBtc: '0.001' });
+    const est = await localWallet.estimateBitcoinTransferFee({ fromAddress: 'bc1qtest', to: DEST, amountBtc: '0.001' });
     const e = await localWallet.signBitcoinTransferTx({ mnemonic: MNEMONIC, to: DEST, amountBtc: '0.001', fraisMaxSats: est.feeSats }).catch(x => x);
     const { rawTx } = await localWallet.signBitcoinTransferTx({ mnemonic: MNEMONIC, to: DEST, amountBtc: '0.001', fraisMaxSats: e.fraisSats });
     assert.equal(fraisPayes(rawTx), e.fraisSats);
