@@ -764,21 +764,47 @@ router.get('/market', async (req, res) => {
 //  tombent, la réponse contient des champs null + stale:true, toujours
 //  en 200 — le client peut afficher son dernier cache (voir
 //  MARKET_OVERVIEW_CACHE_KEY dans wallet-final/lib/phase7.js).
-async function fetchFearGreed() {
-  const response = await upstreamFetch('https://api.alternative.me/fng/?limit=1');
-  if (!response.ok) throw new Error(`Fear & Greed error ${response.status}`);
-  const data = await response.json();
-  const item = data && data.data && data.data[0];
-  if (!item) throw new Error('Fear & Greed: réponse vide');
-  return {
-    value: Number(item.value),
-    classification: item.value_classification || null,
-    timestamp: Number(item.timestamp) * 1000 || null,
-  };
+//
+//  Derniere valeur reelle de chaque source (16/12/2026) : avant, une panne
+//  de quelques secondes renvoyait des champs vides, que l'app enregistrait
+//  a la place de ses derniers chiffres (« — » a l'ecran). Et l'indice Fear &
+//  Greed, qui ne change qu'une fois par jour, etait redemande a chaque
+//  ouverture de l'ecran Marche. Desormais : memoire (5 min pour l'indice,
+//  60 s pour CoinGecko), et en cas de panne la derniere valeur recue, marquee
+//  `differe`, avec un nouvel essai au bout de 30 s.
+const derniersIndices = new Map(); // cle -> { valeur, recueLe }
+
+function indiceAvecSecours(cle, ttlMs, ageMaxMs, charger) {
+  return cachedFetch(cle, ({ differe }) => (differe ? 30_000 : ttlMs), async () => {
+    try {
+      const valeur = await charger();
+      derniersIndices.set(cle, { valeur, recueLe: Date.now() });
+      return { valeur, differe: false };
+    } catch (error) {
+      const dernier = derniersIndices.get(cle);
+      if (!dernier || Date.now() - dernier.recueLe > ageMaxMs) throw error;
+      return { valeur: dernier.valeur, differe: true };
+    }
+  });
 }
 
-async function fetchCoinGeckoGlobal() {
-  return cachedFetch('global', 60_000, async () => {
+function fetchFearGreed() {
+  return indiceAvecSecours('fng', 5 * 60_000, 24 * 60 * 60_000, async () => {
+    const response = await upstreamFetch('https://api.alternative.me/fng/?limit=1');
+    if (!response.ok) throw new Error(`Fear & Greed error ${response.status}`);
+    const data = await response.json();
+    const item = data && data.data && data.data[0];
+    if (!item) throw new Error('Fear & Greed: réponse vide');
+    return {
+      value: Number(item.value),
+      classification: item.value_classification || null,
+      timestamp: Number(item.timestamp) * 1000 || null,
+    };
+  });
+}
+
+function fetchCoinGeckoGlobal() {
+  return indiceAvecSecours('global', 60_000, AGE_MAX_DERNIER_MARCHE_MS, async () => {
     const response = await upstreamFetch('https://api.coingecko.com/api/v3/global', { headers: coingeckoHeaders() });
     if (!response.ok) throw new Error(`CoinGecko global error ${response.status}`);
     const data = await response.json();
@@ -796,8 +822,8 @@ async function fetchCoinGeckoGlobal() {
 router.get('/market/overview', async (req, res) => {
   try {
     const [fng, global] = await Promise.allSettled([fetchFearGreed(), fetchCoinGeckoGlobal()]);
-    const fearGreed = fng.status === 'fulfilled' ? fng.value : null;
-    const globalData = global.status === 'fulfilled' ? global.value : null;
+    const fearGreed = fng.status === 'fulfilled' ? fng.value.valeur : null;
+    const globalData = global.status === 'fulfilled' ? global.value.valeur : null;
     res.json({
       success: true,
       fearGreed,
@@ -810,7 +836,7 @@ router.get('/market/overview', async (req, res) => {
         global: globalData ? 'coingecko' : null,
       },
       fetchedAt: new Date().toISOString(),
-      stale: !fearGreed || !globalData,
+      stale: !fearGreed || !globalData || fng.value.differe || global.value.differe,
     });
   } catch (error) {
     console.error('Wallet route error:', erreurPourJournal(error));
