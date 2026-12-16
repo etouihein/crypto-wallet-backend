@@ -43,6 +43,7 @@ import * as Font from 'expo-font';
 Font.loadAsync({ Ionicons: require('./assets/fonts/Ionicons.ttf') });
 import * as localWallet from './lib/wallet';
 import * as walletConnect from './lib/walletconnect';
+import { extraireLienWalletConnect } from './lib/lienWalletConnect';
 import { simulerSortieSolana, verifierSortieSolana, enSol } from './lib/sortieSolana';
 import { buildInjectedProvider, trustedDappOrigin } from './lib/dappBrowserProvider';
 import { siteDemandeur, montantNatifLisible, domaineVisible, domaineDe, siteDeConnexion } from './lib/affichageDemande';
@@ -3600,7 +3601,8 @@ function AppContent({ themeMode, changeTheme }) {
     setWcError(null);
     try {
       await walletConnect.pairWithUri(uri);
-      setWcUri('');
+      // Lien recu ou scanne : ne pas effacer ce que l'utilisateur est en train de coller.
+      if (!uriOverride) setWcUri('');
     } catch (err) {
       setWcError(humanizeTxError(err) || 'Connexion WalletConnect impossible.');
     } finally {
@@ -3613,30 +3615,33 @@ function AppContent({ themeMode, changeTheme }) {
   // via Linking.getInitialURL(), puis pendant que l'app tourne déjà via
   // l'event 'url'. Réutilise handleWcConnect, exactement comme le scanner QR
   // du flux d'envoi (handleQrScanned) qui détecte déjà le préfixe "wc:".
+  //
+  // Le lien est d'abord GARDE, puis utilise une seule fois, wallet
+  // deverrouille. Avant le 16/12/2026 : l'appairage partait meme wallet
+  // verrouille, quand personne n'ecoute encore la reponse du site (la fenetre
+  // « Connecter ce site ? » n'apparaissait jamais), et l'ancien lien repartait
+  // a chaque lettre tapee dans le champ « wc:... ».
+  const [lienWcRecu, setLienWcRecu] = useState(null);
   useEffect(() => {
-    const handleIncomingUrl = (url) => {
-      if (!url) return;
-      const trimmed = url.trim();
-      if (trimmed.startsWith('wc:')) {
-        handleWcConnect(trimmed);
-        return;
-      }
-      // nexiawallet://wc?uri=wc%3A... : certaines dApps/navigateurs
-      // encapsulent l'URI WalletConnect dans un paramètre de notre propre
-      // scheme plutôt que de passer un "wc:" brut.
-      const match = trimmed.match(/[?&]uri=([^&]+)/);
-      if (match) {
-        try {
-          const decoded = decodeURIComponent(match[1]);
-          if (decoded.startsWith('wc:')) handleWcConnect(decoded);
-        } catch { /* paramètre mal formé, on ignore */ }
+    const recevoirLien = (url) => {
+      const lien = extraireLienWalletConnect(url);
+      if (!lien) return;
+      setLienWcRecu(lien);
+      // Site web : le lien contient la cle de la connexion, il ne reste pas
+      // dans la barre d'adresse ni dans l'historique du navigateur.
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.history.replaceState({}, '', window.location.pathname);
       }
     };
-
-    Linking.getInitialURL().then(handleIncomingUrl).catch(() => { /* rien à faire */ });
-    const sub = Linking.addEventListener('url', ({ url }) => handleIncomingUrl(url));
+    Linking.getInitialURL().then(recevoirLien).catch(() => { /* rien à faire */ });
+    const sub = Linking.addEventListener('url', ({ url }) => recevoirLien(url));
     return () => sub.remove();
-  }, [handleWcConnect]);
+  }, []);
+  useEffect(() => {
+    if (!lienWcRecu || !isUnlocked || !unlockedPrivateKey || !walletAddr) return;
+    setLienWcRecu(null);
+    handleWcConnect(lienWcRecu);
+  }, [lienWcRecu, isUnlocked, unlockedPrivateKey, walletAddr, handleWcConnect]);
 
   const handleWcApproveProposal = useCallback(async () => {
     if (!wcProposal || !walletAddr) return;
