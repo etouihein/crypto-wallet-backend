@@ -53,6 +53,7 @@ import * as approvals from './lib/approvals';
 import { looksLikePoisonedAddress } from './lib/addressSafety';
 import { verifierEnvoiNft } from './lib/envoiNft';
 import * as swapSecurity from './lib/swapSecurity';
+import { montantsAAutoriser } from './lib/approbationSwap';
 import { preparerEchangeEvm } from './lib/echangeEvm';
 import * as phase7 from './lib/phase7';
 import * as top20Logos from './lib/top20Logos';
@@ -6403,30 +6404,7 @@ function AppContent({ themeMode, changeTheme }) {
 
   const executeZeroXFromQuote = async (confirm) => {
     const { quote, sellAddress, spender, sellAmountUnits } = confirm;
-    // L'approbation n'est signée qu'APRÈS la confirmation du devis par
-    // l'utilisateur — et uniquement pour le montant de ce swap, jamais
-    // MaxUint256 (voir commentaire d'origine, conservé).
-    if (spender) {
-      const { rawTx: approveRawTx } = await localWallet.signApproveTx({
-        privateKey: unlockedPrivateKey,
-        tokenAddress: sellAddress,
-        spender,
-        amount: sellAmountUnits,
-        network,
-      });
-      const approveResp = await axios.post(`${API_BASE}/tx/broadcast`, { rawTx: approveRawTx, network }, { timeout: 25000, headers: API_HEADERS });
-      if (!approveResp.data?.success) {
-        throw new Error(approveResp.data?.error || "Échec de l'approbation du token.");
-      }
-      await localWallet.waitForTx(approveResp.data.txHash, network);
-      let approveTokenSymbol = confirm.fromSymbol;
-      try { approveTokenSymbol = (await localWallet.getCustomTokenInfo(sellAddress, walletAddr, network)).symbol; } catch { /* garde swapFrom en repli */ }
-      approvals.recordApproval(walletAddr, {
-        network, tokenAddress: sellAddress, tokenSymbol: approveTokenSymbol, spender,
-        amount: sellAmountUnits, isNft: false, txHash: approveResp.data.txHash,
-      }).catch(() => {});
-    }
-    // Re-vérification au moment de signer : le devis stocké ne doit pas
+    // Re-vérification AVANT toute signature (approbation comprise) : le devis stocké ne doit pas
     // avoir été altéré entre la modale et la signature.
     const revalidation = swapSecurity.validateZeroXQuote({
       quote, sellAddress: confirm.sellAddress, buyAddress: confirm.buyAddress, taker: walletAddr,
@@ -6434,6 +6412,37 @@ function AppContent({ themeMode, changeTheme }) {
       sellAmount: confirm.sellAmountUnits,
     });
     if (!revalidation.ok) throw new Error(`Devis rejeté pour ta sécurité : ${revalidation.errors.join(' ')}`);
+    // L'approbation n'est signée qu'APRÈS la confirmation du devis par
+    // l'utilisateur — et uniquement pour le montant de ce swap, jamais
+    // MaxUint256 (voir commentaire d'origine, conservé).
+    const autorisations = montantsAAutoriser({
+      spender, sellAddress, montant: sellAmountUnits,
+      dejaAutorise: quote.issues?.allowance?.actual, chainId: activeNetwork.chainId,
+    });
+    let approveHash = null;
+    for (const amount of autorisations) {
+      const { rawTx: approveRawTx } = await localWallet.signApproveTx({
+        privateKey: unlockedPrivateKey,
+        tokenAddress: sellAddress,
+        spender,
+        amount,
+        network,
+      });
+      const approveResp = await axios.post(`${API_BASE}/tx/broadcast`, { rawTx: approveRawTx, network }, { timeout: 25000, headers: API_HEADERS });
+      if (!approveResp.data?.success) {
+        throw new Error(approveResp.data?.error || "Échec de l'approbation du token.");
+      }
+      approveHash = approveResp.data.txHash;
+      await localWallet.waitForTx(approveHash, network);
+    }
+    if (approveHash) {
+      let approveTokenSymbol = confirm.fromSymbol;
+      try { approveTokenSymbol = (await localWallet.getCustomTokenInfo(sellAddress, walletAddr, network)).symbol; } catch { /* garde swapFrom en repli */ }
+      approvals.recordApproval(walletAddr, {
+        network, tokenAddress: sellAddress, tokenSymbol: approveTokenSymbol, spender,
+        amount: sellAmountUnits, isNft: false, txHash: approveHash,
+      }).catch(() => {});
+    }
     const { rawTx: swapRawTx } = await localWallet.signRawTx({
       privateKey: unlockedPrivateKey,
       to: quote.transaction.to,
