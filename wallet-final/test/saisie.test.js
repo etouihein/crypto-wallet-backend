@@ -90,6 +90,11 @@ test("App.js : le mode euros et les boutons 25/50/75 % n'ecrivent plus String(no
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'App.js'), 'utf8');
   assert.doesNotMatch(src, /setSendAmount\(cryptoVal \? String\(cryptoVal\)/);
   assert.doesNotMatch(src, /setSendCryptoAmount\(String\(sendableBalance \* pct\)\)/);
-  assert.match(src, /montantVersTexte\(cryptoVal, decimalesEnvoi\(sendToken\)\)/);
+  // Saisie en devise : la conversion et l'arrondi sont dans lib/montantDevise.js
+  // (PATCH-127, avant : directement dans App.js).
+  assert.match(src, /setSendAmount\(montantCryptoDepuisDevise\(fiatStr, tokens\[sendToken\]\?\.price, fxRate, sendToken\)\)/);
+  const { montantCryptoDepuisDevise } = require('../lib/montantDevise');
+  assert.equal(montantCryptoDepuisDevise('50', 2800, 1, 'USDC'), '0.017857');
+  assert.equal(montantCryptoDepuisDevise('50', 2800, 1, 'BTC'), '0.01785714');
   assert.match(src, /montantVersTexte\(sendableBalance \* pct, decimalesEnvoi\(sendToken\)\)/);
 });
