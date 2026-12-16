@@ -77,6 +77,7 @@ import { prixCibleEnUsd } from './lib/prixCible';
 import { adresseEvmDepuisTexte } from './lib/adresseQr';
 import { normalizeDecimalInput, lienExterneSur, montantVersTexte, montantEnUnites, decimalesEnvoi } from './lib/saisie';
 import { montantRapideVente } from './lib/venteMontant';
+import { erreurMontantEnvoi } from './lib/montantEnvoi';
 import { CLE_VENTE_COINBASE, venteAMemoriser, venteMemorisee, decisionEnvoiVente } from './lib/venteCoinbase';
 import { maxSolEnvoyableTexte } from './lib/loyerSolana';
 import { risqueDestinationSolana } from './lib/destinationSolana';
@@ -5834,6 +5835,11 @@ function AppContent({ themeMode, changeTheme }) {
         return;
       }
     }
+
+    // Decimales en trop, « 1.2.3 »... : refuse ici en francais (avant le
+    // 16/12/2026, la signature echouait apres confirmation, message anglais).
+    const erreurMontant = erreurMontantEnvoi(sendAmount, sendToken);
+    if (erreurMontant) { showAlert('Montant invalide', erreurMontant); return; }
 
     // Solana — adresse base58 (rien à voir avec le format 0x), pas d'estimation
     // de frais EVM (frais Solana quasi fixes, ~0.000005 SOL par signature).
