@@ -6,6 +6,8 @@ const express      = require('express');
 const cors         = require('cors');
 const helmet       = require('helmet');
 const rateLimit    = require('express-rate-limit');
+// IPv6 : une adresse compte pour son bloc /56 (voir src/cleClient.js).
+const { cleClient } = require('./src/cleClient');
 
 const walletRoutes = require('./src/routes/wallet');
 const { erreurPourJournal } = require('./src/journal');
@@ -123,6 +125,7 @@ app.use(express.json({
 app.use(rateLimit({
   windowMs: 15 * 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_MAX, 10) || 100,
+  keyGenerator: cleClient,
   standardHeaders: true,
   legacyHeaders: false,
   // Les images NFT ont leur propre limite (routes/wallet.js) : une galerie
