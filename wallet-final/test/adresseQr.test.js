@@ -33,7 +33,14 @@ test('URI non reconnue : rien n\'est devine', () => {
 
 test('App.js : le scanner QR et le collage passent par adresseEvmDepuisTexte', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8');
-  assert.equal((app.match(/adresseEvmDepuisTexte\(/g) || []).length, 2);
+  // QR : appel direct. Coller : via lib/adresseCollee.js (PATCH-159), qui doit
+  // lire les demandes de paiement en jeton de la meme facon.
+  assert.equal((app.match(/adresseEvmDepuisTexte\(/g) || []).length, 1);
+  assert.equal((app.match(/adresseCollee\(/g) || []).length, 1);
+  const { adresseCollee } = require('../lib/adresseCollee');
+  const dest = '0x1234567890abcdef1234567890abcdef12345678';
+  const lien = `ethereum:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48@1/transfer?address=${dest}&uint256=1`;
+  assert.equal(adresseCollee(lien, 'USDC', {}), dest);
   // l'ancienne lecture "premiere adresse 0x du texte" a disparu
   assert.doesNotMatch(app, /\.match\(\/0x\[a-fA-F0-9\]\{40\}\/\)/);
 });
