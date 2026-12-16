@@ -179,6 +179,19 @@ function createAdminRouter({ passwordHash, getServices, now = () => Date.now(), 
     }
   });
 
+  // Bot de trading personnel de Pablo : lecture seule du dernier rapport reçu
+  // (voir src/admin/tradingBot.js). Aucune action possible depuis cette page.
+  router.get('/bot', requireAuth, (req, res, next) => {
+    try {
+      const bot = require('./tradingBot');
+      const { db } = getServices();
+      const nowMs = now();
+      res.type('html').send(views.botPage({ base: req.baseUrl, nonce: res.locals.nonce, rapport: bot.dernierRapport(db), points: bot.courbeCapital(db, nowMs), nowMs }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get('/export.csv', requireAuth, async (req, res, next) => {
     try {
       const services = getServices();
