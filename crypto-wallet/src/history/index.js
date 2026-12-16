@@ -67,18 +67,33 @@ const PRIMARY_SOURCE = {
   bsc: 'nodereal',
 };
 
-function createHistorySources({ fetchImpl, env = process.env, logger = console, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retries = 3 } = {}) {
+// Temps total accordé à une demande d'historique, tous secours compris. L'app
+// abandonne au bout de 20 s : répondre après ne sert plus à rien.
+const DELAI_TOTAL_MS = 18_000;
+
+function createHistorySources({ fetchImpl, env = process.env, logger = console, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retries = 3, delaiTotalMs = DELAI_TOTAL_MS } = {}) {
   const doFetch = (...args) => (fetchImpl || globalThis.fetch)(...args);
+
+  // Avant le 16/12/2026, aucun appel d'ici n'avait de délai maximum : un
+  // explorateur qui accepte la connexion sans jamais répondre bloquait l'écran
+  // Activité, et le secours prévu pour les pannes n'était jamais essayé (il
+  // n'attend qu'une erreur). Le temps restant est partagé à parts égales entre
+  // la source essayée et les secours encore disponibles derrière elle ; une
+  // source qui échoue vite laisse donc son temps aux suivantes.
+  function creerPartage() {
+    const fin = Date.now() + delaiTotalMs;
+    return (sourcesRestantes) => AbortSignal.timeout(Math.max(1, Math.floor((fin - Date.now()) / sourcesRestantes)));
+  }
 
   // Les explorateurs publics limitent le débit : un 429 est arrivé en essai
   // réel sur Optimism. On réessaie, en espaçant, plutôt que de renvoyer une
   // erreur à l'app pour un simple à-coup. Une vraie erreur (404, paramètre
   // refusé) remonte tout de suite, sans réessai inutile.
-  async function getJson(url) {
+  async function getJson(url, signal) {
     let lastError;
     for (let attempt = 0; attempt < retries; attempt++) {
       if (attempt > 0) await sleep(300 * attempt);
-      const response = await doFetch(url, { headers: { accept: 'application/json' } });
+      const response = await doFetch(url, { headers: { accept: 'application/json' }, signal });
       if (response.status === 429 || response.status >= 500) {
         lastError = new Error(`HTTP ${response.status}`);
         continue;
@@ -102,12 +117,12 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
   // Etherscan ne s'en sert pas comme d'un vrai plafond (Arbitrum, bloc
   // 505 000 000, renvoie bien ses transactions de 2026), et on ne change pas
   // une requête qui marche sur les trois réseaux qu'il couvre encore.
-  async function etherscan(network, address, limit) {
+  async function etherscan(network, address, limit, signal) {
     const apiKey = env.ETHERSCAN_API_KEY;
     if (!apiKey) throw new Error('ETHERSCAN_API_KEY manquante dans .env');
     const chainid = ETHERSCAN_CHAIN_IDS[network] || ETHERSCAN_CHAIN_IDS.ethereum;
     const base = { chainid, address, startblock: 0, endblock: 99999999, page: 1, offset: limit, sort: 'desc', apikey: apiKey, module: 'account' };
-    const call = async (action) => readList(await getJson(`https://api.etherscan.io/v2/api?${new URLSearchParams({ ...base, action })}`), `Etherscan ${action}`);
+    const call = async (action) => readList(await getJson(`https://api.etherscan.io/v2/api?${new URLSearchParams({ ...base, action })}`, signal), `Etherscan ${action}`);
     const [native, tokens] = await Promise.all([call('txlist'), call('tokentx')]);
     return { native, tokens, source: 'etherscan' };
   }
@@ -122,29 +137,29 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
   // Un seul lecteur pour les deux hôtes possibles : l'instance publique du
   // réseau et, en dernier recours, l'API multichaîne payante. Les deux servent
   // le même format « compatible Etherscan », seul l'hôte change.
-  async function legacyAt(host, address, limit, apiKey, source) {
+  async function legacyAt(host, address, limit, apiKey, source, signal) {
     const base = { module: 'account', address, page: 1, offset: limit, sort: 'desc', ...(apiKey ? { apikey: apiKey } : {}) };
-    const call = async (action) => readList(await getJson(`${host}/api?${new URLSearchParams({ ...base, action })}`), `Blockscout ${action}`);
+    const call = async (action) => readList(await getJson(`${host}/api?${new URLSearchParams({ ...base, action })}`, signal), `Blockscout ${action}`);
     const [native, tokens] = await Promise.all([call('txlist'), call('tokentx')]);
     return { native, tokens, source };
   }
 
-  async function blockscoutLegacy(network, address, limit) {
+  async function blockscoutLegacy(network, address, limit, signal) {
     const host = BLOCKSCOUT_HOSTS[network];
     if (!host) throw new Error(`Blockscout ne couvre pas le reseau ${network}`);
     // Vérifié le 18/09/2026 : les instances publiques acceptent le paramètre
     // apikey sans broncher (200), qu'elles s'en servent ou non.
-    return legacyAt(host, address, limit, env.BLOCKSCOUT_API_KEY, 'blockscout');
+    return legacyAt(host, address, limit, env.BLOCKSCOUT_API_KEY, 'blockscout', signal);
   }
 
   // Dernier recours, payant : n'est atteint que si les deux niveaux gratuits
   // ont échoué, donc ne consomme aucun crédit en temps normal.
-  async function blockscoutDevPortal(network, address, limit) {
+  async function blockscoutDevPortal(network, address, limit, signal) {
     const apiKey = env.BLOCKSCOUT_API_KEY;
     if (!apiKey) throw new Error('BLOCKSCOUT_API_KEY manquante dans .env');
     const chainId = BLOCKSCOUT_MULTICHAIN_CHAIN_IDS[network];
     if (!chainId) throw new Error(`api.blockscout.com ne couvre pas le reseau ${network}`);
-    return legacyAt(`${BLOCKSCOUT_MULTICHAIN}/${chainId}`, address, limit, apiKey, 'blockscout-devportal');
+    return legacyAt(`${BLOCKSCOUT_MULTICHAIN}/${chainId}`, address, limit, apiKey, 'blockscout-devportal', signal);
   }
 
   const isoToSeconds = (v) => String(Math.floor(Date.parse(v) / 1000) || 0);
@@ -156,11 +171,11 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
   // gratuite et Routescan répond « chain not supported ». Une seule différence
   // assumée : les transferts de jetons de v2 ne portent pas le gaz, donc les
   // frais de ces lignes valent 0 tant que l'API classique ne revient pas.
-  async function blockscoutRest(network, address, limit) {
+  async function blockscoutRest(network, address, limit, signal) {
     const host = BLOCKSCOUT_HOSTS[network];
     if (!host) throw new Error(`Blockscout ne couvre pas le reseau ${network}`);
     const items = async (path) => {
-      const data = await getJson(`${host}/api/v2/addresses/${address}/${path}`);
+      const data = await getJson(`${host}/api/v2/addresses/${address}/${path}`, signal);
       return Array.isArray(data.items) ? data.items.slice(0, limit) : [];
     };
     const [rawNative, rawTokens] = await Promise.all([items('transactions'), items('token-transfers')]);
@@ -188,19 +203,20 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
     return { native, tokens, source: 'blockscout-v2' };
   }
 
-  async function blockscout(network, address, limit) {
+  async function blockscout(network, address, limit, partage = creerPartage()) {
+    const payant = env.BLOCKSCOUT_API_KEY ? 1 : 0;
     try {
-      return await blockscoutLegacy(network, address, limit);
+      return await blockscoutLegacy(network, address, limit, partage(2 + payant));
     } catch (error) {
       logger.warn(`Historique ${network} : API Blockscout classique indisponible (${error.message}), passage à l'API REST v2.`);
       try {
-        return await blockscoutRest(network, address, limit);
+        return await blockscoutRest(network, address, limit, partage(1 + payant));
       } catch (restError) {
         // Sans clé, on remonte l'erreur de l'instance publique : c'est elle qui
         // décrit la vraie panne, pas l'absence d'un secours facultatif.
         if (!env.BLOCKSCOUT_API_KEY) throw restError;
         logger.warn(`Historique ${network} : instance publique injoignable (${restError.message}), repli sur api.blockscout.com (payant).`);
-        return blockscoutDevPortal(network, address, limit);
+        return blockscoutDevPortal(network, address, limit, partage(1));
       }
     }
   }
@@ -239,7 +255,7 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
     return { ...common, isError: String(t.receiptsStatus) === '0' ? '1' : '0' };
   }
 
-  async function nodereal(address, limit) {
+  async function nodereal(address, limit, signal) {
     const apiKey = env.NODEREAL_API_KEY;
     if (!apiKey) throw new Error('NODEREAL_API_KEY manquante dans .env');
     const url = `https://bsc-mainnet.nodereal.io/v1/${apiKey}`;
@@ -249,6 +265,7 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
     const transfers = async (direction) => {
       const response = await doFetch(url, {
         method: 'POST',
+        signal,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -280,14 +297,16 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
 
   async function fetchRawHistory({ network, address, limit = 25 }) {
     const source = PRIMARY_SOURCE[network];
-    if (source === 'nodereal') return nodereal(address, limit);
-    if (source === 'blockscout') return blockscout(network, address, limit);
+    const partage = creerPartage();
+    if (source === 'nodereal') return nodereal(address, limit, partage(1));
+    if (source === 'blockscout') return blockscout(network, address, limit, partage);
+    const secours = BLOCKSCOUT_HOSTS[network] ? (env.BLOCKSCOUT_API_KEY ? 3 : 2) : 0;
     try {
-      return await etherscan(network, address, limit);
+      return await etherscan(network, address, limit, partage(1 + secours));
     } catch (error) {
       if (!BLOCKSCOUT_HOSTS[network]) throw error;
       logger.warn(`Historique ${network} : Etherscan indisponible (${error.message}), repli sur Blockscout.`);
-      return blockscout(network, address, limit);
+      return blockscout(network, address, limit, partage);
     }
   }
 
