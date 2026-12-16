@@ -4793,6 +4793,17 @@ function AppContent({ themeMode, changeTheme }) {
 
   // Retour depuis MoonPay/Stripe : confirme l'achat et revérifie le solde
   // plusieurs fois (la crypto arrive on-chain, pas instantanément).
+  // Fonctions de lecture A JOUR : cet effet ne tourne qu'au chargement, avant
+  // que l'adresse du wallet soit connue. Avant le 16/12/2026 il gardait les
+  // fonctions de ce moment-la, sans adresse : les 6 verifications annoncees ne
+  // lisaient rien et annulaient une lecture du solde en cours (il fallait
+  // attendre le releve normal, toutes les 45 a 60 s). SOL et BTC sont aussi
+  // achetables : relus en meme temps, hors mode detresse (comme ce releve).
+  const relireSoldesRef = useRef(null);
+  relireSoldesRef.current = () => {
+    refreshPortfolio();
+    if (!isDuressMode) { refreshSolanaBalance(); refreshBitcoinBalance(); }
+  };
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     // Statuts connus seulement : un lien piege ne fait jamais afficher son
@@ -4807,7 +4818,7 @@ function AppContent({ themeMode, changeTheme }) {
       let attempts = 0;
       const poll = setInterval(() => {
         attempts += 1;
-        refreshPortfolio();
+        relireSoldesRef.current();
         if (attempts >= 6) clearInterval(poll);
       }, 15000);
       return () => clearInterval(poll);
