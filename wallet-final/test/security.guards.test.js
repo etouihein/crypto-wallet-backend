@@ -197,8 +197,10 @@ test('devis 0x : approbation vers un contrat autre que l\'AllowanceHolder offici
   assert.equal(r.ok, false);
 });
 
-test('devis 0x : approbation vers le contrat d\'execution lui-meme -> rejete', () => {
-  const q = devisValide({ issues: { allowance: { spender: ALLOWANCE_HOLDER } }, transaction: { to: ALLOWANCE_HOLDER, chainId: 1 } });
+// AllowanceHolder comme contrat d'execution = cas normal chez 0x (voir
+// swap.vente-jeton.test.js). Ce qui reste interdit : approuver le Settler.
+test('devis 0x : approbation vers le contrat d\'execution (Settler) -> rejete', () => {
+  const q = devisValide({ issues: { allowance: { spender: ROUTER } }, transaction: { to: ROUTER, chainId: 1 } });
   const r = validateZeroXQuote({ quote: q, ...demande });
   assert.equal(r.ok, false);
 });

@@ -8,9 +8,12 @@
 //  - GARANTI : buyToken/sellToken/taker/chainId du devis == demande,
 //    sinon rejet. Le spender d'approbation 0x == AllowanceHolder officiel
 //    de la chaîne, jamais le Settler (les docs 0x l'interdisent : une
-//    approbation sur le Settler = perte de fonds potentielle), et jamais
-//    le routeur de la transaction (H2). Pour LI.FI EVM, tx.to == diamant
-//    LI.FI officiel de la chaîne de départ.
+//    approbation sur le Settler = perte de fonds potentielle). Pour LI.FI
+//    EVM, tx.to == diamant LI.FI officiel de la chaîne de départ.
+//  - GARANTI (depuis le 16/12/2026) : quand le swap passe par
+//    l'AllowanceHolder (cas normal d'une vente de jeton : transaction.to
+//    == spender, doc 0x « Contracts »), l'appel ne peut prendre que le
+//    jeton vendu, et pas plus que le montant demandé (verifierAppelAllowanceHolder).
 //  - GARANTI (depuis le 23/11/2026, si l'appelant passe sellAmount) :
 //    quote.sellAmount == montant demandé ; transaction.value <= montant
 //    demandé pour une vente d'ETH/BNB, et == 0 pour une vente de token.
@@ -71,6 +74,27 @@ function minBuyAmount(buyAmount, slippageBps) {
   }
 }
 
+// Appel d'AllowanceHolder (contrat 0x non modifiable) : exec(operator, token,
+// amount, target, data). `token` et `amount` disent ce que le swap a le droit
+// de prendre au wallet. Rend la liste des erreurs (vide = conforme).
+const EXEC_SELECTOR = '0x2213bc0b';
+function verifierAppelAllowanceHolder({ data, sellAddress, sellAmount }) {
+  let token; let montant;
+  try {
+    if (lower(data).slice(0, 10) !== EXEC_SELECTOR) throw new Error('autre fonction');
+    [, token, montant] = ethers.utils.defaultAbiCoder.decode(
+      ['address', 'address', 'uint256', 'address', 'bytes'], `0x${data.slice(10)}`,
+    );
+  } catch {
+    return ["L'appel au contrat AllowanceHolder de 0x est illisible."];
+  }
+  const errors = [];
+  if (lower(token) !== lower(sellAddress)) errors.push('Le swap prendrait un autre token que celui que tu vends.');
+  const demande = sellAmount === undefined || sellAmount === null ? null : bn(sellAmount);
+  if (demande && montant.gt(demande)) errors.push('Le swap prendrait plus de tokens que le montant demandé.');
+  return errors;
+}
+
 // Vérifie un devis 0x allowance-holder contre la demande.
 // `quote` = objet quote brut de /swap/quote. Ne rejette QUE sur des
 // champs présents et incohérents : un champ absent n'est pas une preuve
@@ -120,9 +144,14 @@ function validateZeroXQuote({ quote, sellAddress, buyAddress, taker, chainId, sl
     } else if (lower(spender) !== ALLOWANCE_HOLDER) {
       errors.push("L'approbation demandée ne vise pas le contrat AllowanceHolder officiel de 0x.");
     }
-    if (lower(spender) === lower(tx.to)) {
-      errors.push("L'approbation ne doit jamais viser le contrat d'exécution du swap lui-même.");
-    }
+  }
+  // Avant le 16/12/2026, un devis dont transaction.to == spender etait rejete.
+  // Or c'est le fonctionnement NORMAL de 0x (/swap/allowance-holder :
+  // transaction.to est l'AllowanceHolder lui-meme) : toute vente d'USDC ou
+  // d'USDT etait refusee. Le danger (approuver le Settler) reste bloque
+  // ci-dessus, et l'appel est maintenant controle.
+  if (lower(tx.to) === ALLOWANCE_HOLDER && lower(sellAddress) !== NATIVE_TOKEN) {
+    errors.push(...verifierAppelAllowanceHolder({ data: tx.data, sellAddress, sellAmount }));
   }
   const buyAmount = quote.buyAmount != null ? String(quote.buyAmount) : null;
   let minBuy = buyAmount ? minBuyAmount(buyAmount, slippageBps) : null;
