@@ -51,6 +51,7 @@ import { verificationSite } from './lib/verificationSite';
 import { pageInchangee, MESSAGE_PAGE_CHANGEE } from './lib/pageDemandeur';
 import * as approvals from './lib/approvals';
 import { looksLikePoisonedAddress } from './lib/addressSafety';
+import { verifierEnvoiNft } from './lib/envoiNft';
 import * as swapSecurity from './lib/swapSecurity';
 import { preparerEchangeEvm } from './lib/echangeEvm';
 import * as phase7 from './lib/phase7';
@@ -4122,10 +4123,29 @@ function AppContent({ themeMode, changeTheme }) {
     }
   }, [walletAddr, nftNetwork]);
 
-  const handleSendNft = useCallback(async () => {
+  const handleSendNft = useCallback(async (confirme = false) => {
     if (!selectedNft) return;
-    if (!ethers.utils.isAddress(nftSendAddress)) {
+    if (!ethers.utils.isAddress(nftSendAddress.trim())) {
       setNftSendError("L'adresse de destination n'est pas valide.");
+      return;
+    }
+    // Adresse piegee, contrat, propre adresse + confirmation avant de signer
+    // (lib/envoiNft.js). Avant le 12/12/2026 : envoi en un seul appui.
+    const verif = verifierEnvoiNft({
+      destination: nftSendAddress,
+      nft: selectedNft,
+      walletAddr,
+      adressesConnues: [...recentAddresses.map(a => a.address), walletAddr],
+    });
+    if (verif.erreur) {
+      setNftSendError(verif.erreur);
+      return;
+    }
+    if (confirme !== true) {
+      showAlert(verif.alerte.titre, verif.alerte.message, [
+        { text: 'Annuler', style: 'cancel' },
+        { text: verif.alerte.bouton, style: verif.piegee ? 'destructive' : undefined, onPress: () => handleSendNft(true) },
+      ]);
       return;
     }
     // Reseau du NFT affiche, jamais Ethereum par defaut (lib/reseauNft.js).
@@ -4141,7 +4161,7 @@ function AppContent({ themeMode, changeTheme }) {
         privateKey: unlockedPrivateKey,
         contractAddress: selectedNft.contract,
         tokenId: selectedNft.tokenId,
-        to: nftSendAddress,
+        to: nftSendAddress.trim(),
         network: reseauNft,
       });
       const response = await axios.post(`${API_BASE}/tx/broadcast`, { rawTx, network: reseauNft }, { timeout: 25000, headers: API_HEADERS });
@@ -4155,7 +4175,7 @@ function AppContent({ themeMode, changeTheme }) {
     } finally {
       setNftSendLoading(false);
     }
-  }, [selectedNft, nftSendAddress, unlockedPrivateKey, showToast]);
+  }, [selectedNft, nftSendAddress, unlockedPrivateKey, showToast, walletAddr, recentAddresses]);
 
   // Sur le web, l'app est limitée à 480px de large (webFrame) et centrée —
   // sans ça, les marges de chaque côté restent d'un blanc par défaut du
@@ -9477,7 +9497,7 @@ function AppContent({ themeMode, changeTheme }) {
                 autoCapitalize="none"
               />
               {!!nftSendError && <Text style={[st.auth_error, { marginBottom: 10 }]}>{nftSendError}</Text>}
-              <AnimPressable style={[st.green_btn, { opacity: nftSendLoading ? 0.7 : 1 }]} disabled={nftSendLoading} onPress={handleSendNft}>
+              <AnimPressable style={[st.green_btn, { opacity: nftSendLoading ? 0.7 : 1 }]} disabled={nftSendLoading} onPress={() => handleSendNft(false)}>
                 {nftSendLoading ? <ActivityIndicator color="#000" /> : <Text style={st.green_btn_txt}>Envoyer le NFT</Text>}
               </AnimPressable>
             </View>
