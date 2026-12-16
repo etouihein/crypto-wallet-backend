@@ -980,6 +980,7 @@ module.exports = {
   decryptWalletKeystore,
   getNativeBalance,
   getErc20Balance,
+  getSolanaConnection,
   getSolanaAddress,
   isValidSolanaAddress,
   getSolanaBalance,

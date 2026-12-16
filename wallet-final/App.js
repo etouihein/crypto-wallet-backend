@@ -43,6 +43,7 @@ import * as Font from 'expo-font';
 Font.loadAsync({ Ionicons: require('./assets/fonts/Ionicons.ttf') });
 import * as localWallet from './lib/wallet';
 import * as walletConnect from './lib/walletconnect';
+import { simulerSortieSolana, verifierSortieSolana, enSol } from './lib/sortieSolana';
 import { buildInjectedProvider, trustedDappOrigin } from './lib/dappBrowserProvider';
 import { siteDemandeur, montantNatifLisible, domaineVisible, domaineDe, siteDeConnexion } from './lib/affichageDemande';
 import { simulateTransaction, decodeKnownCall, analyzeTypedData } from './lib/txSimulation';
@@ -6155,6 +6156,12 @@ function AppContent({ themeMode, changeTheme }) {
       }
     } else if (ecosystemeDepart === 'solana') {
       decoded = swapSecurity.decodeSolanaTx(tx.data);
+      // 16/12/2026 : les SOL qui quittent le wallet sont mesures par une
+      // simulation et compares a la saisie AVANT d'afficher le devis.
+      const simulation = await simulerSortieSolana({ connection: localWallet.getSolanaConnection(), base64Tx: tx.data, address: fromAddress });
+      const sortie = verifierSortieSolana({ simulation, requestedLamports: montantUnites });
+      errors.push(...sortie.errors);
+      decoded = { ...decoded, sortie };
     } else if (ecosystemeDepart === 'bitcoin') {
       // Montant qui quitte le wallet et frais du reseau controles AVANT
       // l'affichage (avant le 23/11/2026 : seulement affiches, sans total).
@@ -6461,6 +6468,9 @@ function AppContent({ themeMode, changeTheme }) {
                 {c.decoded?.ok
                   ? <Text style={[st.warning_txt, { marginTop: 8 }]}>Programmes appelés : {(c.decoded.programs || []).join(', ') || 'aucun décodé'} ({c.decoded.accountCount} comptes).</Text>
                   : <Text style={[st.warning_txt, { marginTop: 8 }]}>Décodage impossible : {c.decoded?.error || 'inconnu'}.</Text>}
+                <Text style={[st.warning_txt, { marginTop: 8, fontWeight: '700' }]}>{c.decoded?.sortie?.verifie
+                  ? `Quitte ton wallet, frais compris (simulation) : ${enSol(c.decoded.sortie.sortieLamports)} SOL (demandé : ${c.fromAmount} SOL).`
+                  : "Le montant qui quittera ton wallet n'a PAS pu être vérifié (réseau Solana muet) : dans le doute, annule et réessaie plus tard."}</Text>
               </View>
             )}
             {c.kind === 'cross' && c.ecosystemeDepart === 'bitcoin' && (
