@@ -11276,7 +11276,9 @@ function AppContent({ themeMode, changeTheme }) {
                       const raw = pct === 1 && swapFrom === nativeSymbol
                         ? Math.max(0, swapAvailable - getNativeGasReserve(network))
                         : swapAvailable * pct;
-                      setSwapAmt(raw.toFixed(8).replace(/0+$/, '').replace(/\.$/, ''));
+                      // Arrondi vers le BAS : toFixed arrondissait au plus proche,
+                      // parfois au-dessus du solde (« Solde insuffisant »).
+                      setSwapAmt(montantVersTexte(raw, 8));
                     }}
                   >
                     <Text style={st.quick_pct_txt}>{pct === 1 ? 'Tout' : `${pct * 100}%`}</Text>
