@@ -4827,11 +4827,22 @@ function AppContent({ themeMode, changeTheme }) {
   // l'ecran Envoyer ; l'utilisateur verifie et confirme comme pour tout envoi
   // (verifications d'adresse, frais, confirmation). Jamais en mode detresse,
   // jamais deux fois pour la meme vente (lib/venteCoinbase.js).
+  // Un envoi deja ouvert n'est JAMAIS reecrit (16/12/2026 : l'ecran « Verifie
+  // et confirme » changeait d'adresse et de montant sous le doigt) : on attend
+  // qu'il soit ferme, puis on relit la vente.
+  const envoiOuvertRef = useRef(false);
+  envoiOuvertRef.current = showSend || sendLoading;
   useEffect(() => {
     if (!isUnlocked || isDuressMode || !walletAddr) return undefined;
     let fini = false;
     let minuteur = null;
     let essais = 0;
+    let prevenu = false;
+    const attendreFermeture = () => {
+      if (fini) return;
+      if (envoiOuvertRef.current) minuteur = setTimeout(attendreFermeture, 3000);
+      else verifier();
+    };
     const oublier = async () => { try { await AsyncStorage.removeItem(CLE_VENTE_COINBASE); } catch { /* rien a faire */ } };
     const verifier = async () => {
       let memo = null;
@@ -4853,11 +4864,18 @@ function AppContent({ themeMode, changeTheme }) {
         if (essais < 6) minuteur = setTimeout(verifier, 10000);
         return;
       }
+      if (d.action === 'envoyer' && envoiOuvertRef.current) {
+        if (!prevenu) showToast('Ta vente Coinbase attend ton envoi : termine ou ferme l\'envoi en cours, elle sera préparée ensuite.', 'info', null, 8000);
+        prevenu = true;
+        minuteur = setTimeout(attendreFermeture, 3000);
+        return;
+      }
       if (!(d.action === 'refuser' && d.garder)) await oublier();
       if (fini) return;
       if (d.action === 'refuser') {
         showAlert('Vente Coinbase', d.message);
       } else if (d.action === 'envoyer') {
+        setSendStep('form'); // toujours reverifie par « Continuer »
         setSendToken(d.jeton);
         setSendAmountMode('crypto');
         setSendAmount(d.montant);
