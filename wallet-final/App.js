@@ -76,6 +76,7 @@ import { texteAffichable, messageASignerLisible } from './lib/donneeAffichable';
 import { DARK_THEME, LIGHT_THEME, ThemeContext, useTheme } from './lib/theme';
 import { prixCibleEnUsd } from './lib/prixCible';
 import { adresseEvmDepuisTexte } from './lib/adresseQr';
+import { adresseCollee } from './lib/adresseCollee';
 import { normalizeDecimalInput, lienExterneSur, montantVersTexte, montantEnUnites, decimalesEnvoi } from './lib/saisie';
 import { montantRapideVente } from './lib/venteMontant';
 import { erreurMontantEnvoi } from './lib/montantEnvoi';
@@ -4573,20 +4574,22 @@ function AppContent({ themeMode, changeTheme }) {
   const pasteAddressFromClipboard = useCallback(async () => {
     try {
       const text = await Clipboard.getStringAsync();
-      const lu = adresseEvmDepuisTexte(text || '');
-      if (lu) {
-        setSendAddress(lu.adresse);
+      // Adresse du reseau du jeton choisi (lib/adresseCollee.js) : avant le
+      // 16/12/2026, une adresse Solana ou Bitcoin etait toujours refusee ici.
+      const collee = adresseCollee(text || '', sendToken, { valideSolana: localWallet.isValidSolanaAddress, valideBitcoin: localWallet.isValidBitcoinAddress });
+      if (collee) {
+        setSendAddress(collee);
         // Phase 6 (audit M4) : avertissement systématique — un malware
         // "clipper" peut remplacer l'adresse copiée par celle d'un
         // attaquant ; seul l'utilisateur peut vérifier ce qu'il a copié.
         showToast('Adresse collée — vérifie qu\'elle est bien celle que tu as copiée (un logiciel malveillant peut la remplacer).', 'info', null, 5000);
       } else {
-        showToast('Aucune adresse valide dans le presse-papier', 'error');
+        showToast(`Aucune adresse ${{ SOL: 'Solana', BTC: 'Bitcoin' }[sendToken] || '0x'} valide dans le presse-papier`, 'error');
       }
     } catch {
       showToast('Impossible de lire le presse-papier', 'error');
     }
-  }, [showToast]);
+  }, [showToast, sendToken]);
 
   const addRecentAddress = useCallback((address) => {
     setRecentAddresses(prev => {
