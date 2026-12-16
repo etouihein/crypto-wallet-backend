@@ -52,6 +52,7 @@ import { pageInchangee, MESSAGE_PAGE_CHANGEE } from './lib/pageDemandeur';
 import * as approvals from './lib/approvals';
 import { looksLikePoisonedAddress } from './lib/addressSafety';
 import * as swapSecurity from './lib/swapSecurity';
+import { preparerEchangeEvm } from './lib/echangeEvm';
 import * as phase7 from './lib/phase7';
 import * as top20Logos from './lib/top20Logos';
 import * as recurringBuy from './lib/recurringBuy';
@@ -6163,9 +6164,18 @@ function AppContent({ themeMode, changeTheme }) {
     const tx = quote?.transactionRequest || {};
     const errors = [];
     let decoded = null;
+    let approbation = null;
     if (ecosystemeDepart === 'evm') {
       const check = swapSecurity.validateLifiEvmTx({ tx, fromChainId: tx.chainId, toChainId: quote.toChainId, expectedToChainId: null });
       errors.push(...check.errors);
+      // 10/12/2026 : en partant d'un jeton (USDC, USDT...), l'autorisation du
+      // montant au diamant LI.FI manquait (echange echoue, gas perdu) ; le
+      // montant du devis est aussi compare a la saisie.
+      const jetonDepart = swapFrom === nativeSymbol ? null : (localWallet.ERC20_TOKENS[reseauDepart]?.[swapFrom]?.address || null);
+      if (swapFrom !== nativeSymbol && !jetonDepart) errors.push('Jeton de départ inconnu sur ce réseau.');
+      const preparation = preparerEchangeEvm({ quote, requestedUnits: montantUnites, walletAddr, tokenAddress: jetonDepart, diamant: swapSecurity.LIFI_DIAMOND });
+      errors.push(...preparation.erreurs);
+      approbation = preparation.approbation;
       // La chaîne de départ doit aussi correspondre au réseau actif choisi.
       if (tx.chainId !== undefined && tx.chainId !== null) {
         const expected = { ethereum: 1, bsc: 56, polygon: 137, arbitrum: 42161, optimism: 10, base: 8453 }[reseauDepart];
@@ -6189,7 +6199,7 @@ function AppContent({ themeMode, changeTheme }) {
     const toAmountRaw = quote?.estimate?.toAmount;
     const toAmount = toAmountRaw ? ethers.utils.formatUnits(toAmountRaw, decimalesDuJeton(swapTo)) : null;
     setSwapQuoteConfirm({
-      kind: 'cross', ecosystemeDepart, quote, tx, decoded,
+      kind: 'cross', ecosystemeDepart, quote, tx, decoded, approbation,
       fromSymbol: swapFrom, toSymbol: swapTo, fromAmount: swapAmt, toAmount,
       fromNetwork: reseauDepart, toNetwork: reseauArrivee, fromAddress, toAddress,
       requestedUnits: montantUnites,
@@ -6236,6 +6246,27 @@ function AppContent({ themeMode, changeTheme }) {
     } else {
       const check = swapSecurity.validateLifiEvmTx({ tx, fromChainId: tx.chainId, toChainId: null, expectedToChainId: null });
       if (!check.ok) throw new Error(`Devis rejeté pour ta sécurité : ${check.errors.join(' ')}`);
+      // Echange qui part d'un jeton : autorisation du SEUL montant de cet
+      // echange au diamant LI.FI, confirmee sur le reseau AVANT l'echange.
+      const { approbation } = confirm;
+      if (approbation) {
+        if (String(approbation.spender).toLowerCase() !== swapSecurity.LIFI_DIAMOND) throw new Error("Devis rejeté pour ta sécurité : l'autorisation ne vise pas le diamant LI.FI officiel.");
+        const { rawTx: approveRawTx } = await localWallet.signApproveTx({
+          privateKey: unlockedPrivateKey,
+          tokenAddress: approbation.token,
+          spender: approbation.spender,
+          amount: approbation.montant,
+          network: confirm.fromNetwork,
+        });
+        const approveResp = await axios.post(`${API_BASE}/tx/broadcast`, { rawTx: approveRawTx, network: confirm.fromNetwork }, { timeout: 25000, headers: API_HEADERS });
+        if (!approveResp.data?.success) throw new Error(approveResp.data?.error || "Échec de l'autorisation du jeton.");
+        const recuApprobation = await localWallet.waitForTx(approveResp.data.txHash, confirm.fromNetwork);
+        if (!recuApprobation || recuApprobation.status === 0) throw new Error("L'autorisation du jeton a échoué sur le réseau : l'échange n'a pas été envoyé.");
+        approvals.recordApproval(walletAddr, {
+          network: confirm.fromNetwork, tokenAddress: approbation.token, tokenSymbol: confirm.fromSymbol, spender: approbation.spender,
+          amount: approbation.montant, isNft: false, txHash: approveResp.data.txHash,
+        }).catch(() => {});
+      }
       ({ rawTx } = await localWallet.signRawTx({
         privateKey: unlockedPrivateKey,
         to: tx.to,
@@ -6477,6 +6508,7 @@ function AppContent({ themeMode, changeTheme }) {
               <View style={st.send_info_box}>
                 <Text style={st.send_info_line}>Routeur LI.FI (diamant officiel vérifié) :</Text>
                 <Text style={[st.send_info_line, { fontFamily: T.fontMono, fontSize: 11 }]} selectable>{c.tx?.to || 'inconnu'}</Text>
+                {c.approbation && <Text style={st.send_info_line}>Deux signatures : d'abord l'autorisation de {c.fromAmount} {c.fromSymbol} (uniquement ce montant) vers ce routeur, puis l'échange.</Text>}
               </View>
             )}
             {c.kind === 'cross' && c.ecosystemeDepart === 'solana' && (
