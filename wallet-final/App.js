@@ -67,6 +67,7 @@ import * as Notifications from 'expo-notifications';
 import { translate as i18nTranslate, SUPPORTED_LOCALES, INTL_LOCALE_TAG, detectDeviceLocale } from './lib/i18n';
 import { DESIGN_TOKENS } from './lib/designTokens';
 import { humanizeTxError, diffusionIncertaine } from './lib/txErrors';
+import { photoFormulaireEnvoi, formulaireEnvoiModifie, MESSAGE_FORMULAIRE_MODIFIE } from './lib/envoiFige';
 import { messageErreurImport } from './lib/importErreur';
 import { MESSAGE_DEMANDE_OCCUPEE, nouvelleDemandeAcceptee } from './lib/demandeUnique';
 import { origineMessageDapp } from './lib/origineMessageDapp';
@@ -77,6 +78,7 @@ import { prixCibleEnUsd } from './lib/prixCible';
 import { adresseEvmDepuisTexte } from './lib/adresseQr';
 import { normalizeDecimalInput, lienExterneSur, montantVersTexte, montantEnUnites, decimalesEnvoi } from './lib/saisie';
 import { montantRapideVente } from './lib/venteMontant';
+import { erreurMontantEnvoi } from './lib/montantEnvoi';
 import { CLE_VENTE_COINBASE, venteAMemoriser, venteMemorisee, decisionEnvoiVente } from './lib/venteCoinbase';
 import { maxSolEnvoyableTexte } from './lib/loyerSolana';
 import { risqueDestinationSolana } from './lib/destinationSolana';
@@ -5807,8 +5809,14 @@ function AppContent({ themeMode, changeTheme }) {
   // l'adresse piégée (avec confirmation explicite si ressemblance), et
   // signale si la destination est un contrat. `forcePoison` = l'utilisateur
   // a déjà confirmé explicitement POUR CETTE adresse précise.
+  // Saisie actuelle de l'envoi, lue APRES chaque attente de prepareSend : si
+  // elle a change pendant la verification, rien n'est passe en confirmation
+  // (lib/envoiFige.js, 16/12/2026).
+  const saisieEnvoiRef = useRef(null);
+  saisieEnvoiRef.current = photoFormulaireEnvoi({ adresse: sendAddress, montant: sendAmount, jeton: sendToken, reseau: network });
   const prepareSend = async (forcePoison = false) => {
     if (!sendAddress || !sendAmount) { showAlert('Champs manquants', 'Renseigne une adresse de destination et un montant.'); return; }
+    const saisieVerifiee = photoFormulaireEnvoi({ adresse: sendAddress, montant: sendAmount, jeton: sendToken, reseau: network });
 
     const amt = parseFloat(sendAmount);
     if (isNaN(amt) || amt <= 0) { showAlert('Montant invalide'); return; }
@@ -5837,6 +5845,11 @@ function AppContent({ themeMode, changeTheme }) {
       }
     }
 
+    // Decimales en trop, « 1.2.3 »... : refuse ici en francais (avant le
+    // 16/12/2026, la signature echouait apres confirmation, message anglais).
+    const erreurMontant = erreurMontantEnvoi(sendAmount, sendToken);
+    if (erreurMontant) { showAlert('Montant invalide', erreurMontant); return; }
+
     // Solana — adresse base58 (rien à voir avec le format 0x), pas d'estimation
     // de frais EVM (frais Solana quasi fixes, ~0.000005 SOL par signature).
     if (sendToken === 'SOL') {
@@ -5850,6 +5863,7 @@ function AppContent({ themeMode, changeTheme }) {
       // Avant le 10/12/2026 : aucun avertissement, SOL perdus. Message (texte) ou false.
       let risqueDest = null;
       try { risqueDest = risqueDestinationSolana(await localWallet.getSolanaDestinationInfo(sendAddress)); } catch { /* RPC indisponible : on ne bloque pas l'envoi */ }
+      if (formulaireEnvoiModifie(saisieVerifiee, saisieEnvoiRef.current)) { showToast(MESSAGE_FORMULAIRE_MODIFIE, 'error'); return; }
       setSendNetworkLocked('solana');
       setSendDestIsContract(risqueDest || false);
       setSendStep('confirm');
@@ -5910,6 +5924,7 @@ function AppContent({ themeMode, changeTheme }) {
       const code = await localWallet.getProvider(network).getCode(sendAddress);
       destIsContract = !!code && code !== '0x';
     } catch { /* RPC indisponible : on ne bloque pas l'envoi */ }
+    if (formulaireEnvoiModifie(saisieVerifiee, saisieEnvoiRef.current)) { showToast(MESSAGE_FORMULAIRE_MODIFIE, 'error'); return; }
     setSendDestIsContract(destIsContract);
     setSendNetworkLocked(network);
     setSendStep('confirm');
@@ -5921,7 +5936,8 @@ function AppContent({ themeMode, changeTheme }) {
         from: walletAddr, to: sendAddress, amount: sendAmount,
         symbol: isNative ? null : sendToken, network,
       });
-      setSendFeeEstimate(est);
+      // Estimation d'une saisie depuis modifiee (retour au formulaire) : ignoree.
+      if (!formulaireEnvoiModifie(saisieVerifiee, saisieEnvoiRef.current)) setSendFeeEstimate(est);
     } catch (err) {
       console.warn('Estimation des frais indisponible:', err.message);
     } finally {
