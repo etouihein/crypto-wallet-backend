@@ -89,11 +89,11 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
   // réel sur Optimism. On réessaie, en espaçant, plutôt que de renvoyer une
   // erreur à l'app pour un simple à-coup. Une vraie erreur (404, paramètre
   // refusé) remonte tout de suite, sans réessai inutile.
-  async function getJson(url, signal) {
+  async function getJson(url, signal, options = { headers: { accept: 'application/json' } }) {
     let lastError;
     for (let attempt = 0; attempt < retries; attempt++) {
       if (attempt > 0) await sleep(300 * attempt);
-      const response = await doFetch(url, { headers: { accept: 'application/json' }, signal });
+      const response = await doFetch(url, { ...options, signal });
       if (response.status === 429 || response.status >= 500) {
         lastError = new Error(`HTTP ${response.status}`);
         continue;
@@ -263,19 +263,25 @@ function createHistorySources({ fetchImpl, env = process.env, logger = console, 
     // Une requête par sens : fromAddress et toAddress se combinent en ET et non
     // en OU, donc un seul des deux ne donnerait que la moitié de l'historique.
     const transfers = async (direction) => {
-      const response = await doFetch(url, {
-        method: 'POST',
-        signal,
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: ++id,
-          method: 'nr_getAssetTransfers',
-          params: [{ category: ['external', '20'], [`${direction}Address`]: address, order: 'desc', maxCount: `0x${Number(limit).toString(16)}` }],
-        }),
-      });
-      if (!response.ok) throw new Error(`NodeReal HTTP ${response.status}`);
-      const data = await response.json();
+      // Même règle que les autres explorateurs : un 429 ou un 5xx est réessayé
+      // (16/12/2026). NodeReal est la SEULE source de BNB Chain : avant, un
+      // simple à-coup suffisait à afficher une erreur dans l'écran Activité.
+      let data;
+      try {
+        data = await getJson(url, signal, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: ++id,
+            method: 'nr_getAssetTransfers',
+            params: [{ category: ['external', '20'], [`${direction}Address`]: address, order: 'desc', maxCount: `0x${Number(limit).toString(16)}` }],
+          }),
+        });
+      } catch (error) {
+        if (/^HTTP \d+$/.test(error.message)) throw new Error(`NodeReal ${error.message}`);
+        throw error;
+      }
       if (data.error) throw new Error(`NodeReal : ${data.error.message || JSON.stringify(data.error)}`);
       return (data.result && Array.isArray(data.result.transfers)) ? data.result.transfers : [];
     };
