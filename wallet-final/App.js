@@ -5823,8 +5823,10 @@ function AppContent({ themeMode, changeTheme }) {
     // le 23/11/2026, les envois SOL et BTC sortaient plus bas, AVANT ce
     // contrôle) — comparée aux adresses récentes (carnet) ET aux propres adresses du wallet (un leurre peut imiter ta
     // propre adresse). Sans confirmation explicite pour CETTE adresse, on
-    // bloque ici ; le bouton "continuer" relance prepareSend(true).
-    if (!forcePoison) {
+    // bloque ici ; le bouton "continuer" relance prepareSend(true). Seul un
+    // VRAI `true` compte : avant le 16/12/2026, le bouton Continuer passait
+    // l'evenement d'appui ici, et cette alerte ne s'affichait jamais.
+    if (forcePoison !== true) {
       const knownAddrs = [
         ...recentAddresses.map(a => a.address),
         walletAddr, solanaAddr, bitcoinAddr,
@@ -7825,7 +7827,7 @@ function AppContent({ themeMode, changeTheme }) {
               <Text style={st.send_info_line}>Réseau : {activeNetwork.label}</Text>
             </View>
 
-            <AnimPressable style={[st.green_btn, { marginTop: 24 }]} onPress={prepareSend}>
+            <AnimPressable style={[st.green_btn, { marginTop: 24 }]} onPress={() => prepareSend()}>
               <Text style={st.green_btn_txt}>Continuer</Text>
             </AnimPressable>
           </ScrollView>
