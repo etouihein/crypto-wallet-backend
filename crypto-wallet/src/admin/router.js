@@ -13,6 +13,7 @@ const rateLimit = require('express-rate-limit');
 const auth = require('./auth');
 const { cleClient } = require('../cleClient');
 const views = require('./views');
+const { erreurPourJournal } = require('../journal');
 
 const PERIODS = ['today', '7d', '30d', 'all', 'custom'];
 
@@ -195,7 +196,7 @@ function createAdminRouter({ passwordHash, getServices, now = () => Date.now(), 
   });
 
   router.post('/indexer/run', requireSameOrigin, requireAuth, (req, res) => {
-    getServices().indexer.runOnce().catch((error) => console.warn(`Indexeur des revenus (manuel) : ${error.message}`));
+    getServices().indexer.runOnce().catch((error) => console.warn(`Indexeur des revenus (manuel) : ${erreurPourJournal(error)}`));
     res.redirect(303, `${req.baseUrl}/?indexer=started`);
   });
 
@@ -215,7 +216,7 @@ function createAdminRouter({ passwordHash, getServices, now = () => Date.now(), 
 
   // eslint-disable-next-line no-unused-vars
   router.use((err, req, res, next) => {
-    console.error('Admin revenus :', err && err.message);
+    console.error('Admin revenus :', erreurPourJournal(err));
     if (res.headersSent) return;
     res.status(500).type('html').send(views.errorPage({ nonce: res.locals.nonce || '', message: 'Erreur serveur. Réessaie dans un instant.' }));
   });
