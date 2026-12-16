@@ -40,6 +40,23 @@ test('vente en cours (forme du schema : snake_case, montant texte), Solana', () 
   assert.equal(v.adresseDepart, null);
 });
 
+test('statut CREATED (vente creee, envoi attendu) : a envoyer, sauf si un envoi est deja connu', () => {
+  const base = { status: 'TRANSACTION_STATUS_CREATED', asset: 'ETH', network: 'base', sell_amount: { value: '0.1', currency: 'ETH' }, to_address: EVM_DEPOT };
+  const v = venteDepuisReponse({ transactions: [base] });
+  assert.equal(v.statut, 'a_envoyer');
+  assert.equal(v.dejaEnvoyee, false);
+  assert.equal(v.adresseDepot, EVM_DEPOT);
+  assert.equal(venteDepuisReponse({ transactions: [{ ...base, tx_hash: '0xabc' }] }).dejaEnvoyee, true);
+  // Sans adresse de depot lisible : rien n'est propose.
+  assert.equal(venteDepuisReponse({ transactions: [{ ...base, to_address: '' }] }), null);
+});
+
+test('statut EXPIRED ou UNSPECIFIED : jamais a envoyer', () => {
+  const base = { asset: 'ETH', network: 'base', sell_amount: '0.1', to_address: EVM_DEPOT };
+  assert.equal(venteDepuisReponse({ transactions: [{ ...base, status: 'TRANSACTION_STATUS_EXPIRED' }] }).statut, 'expiree');
+  assert.equal(venteDepuisReponse({ transactions: [{ ...base, status: 'TRANSACTION_STATUS_UNSPECIFIED' }] }).statut, 'inconnu');
+});
+
 test('envoi deja fait (tx_hash) ou vente terminee/echouee : signale', () => {
   const base = { asset: 'ETH', network: 'base', sell_amount: '0.1', to_address: EVM_DEPOT };
   assert.equal(venteDepuisReponse({ transactions: [{ ...base, status: 'TRANSACTION_STATUS_STARTED', tx_hash: '0xabc' }] }).dejaEnvoyee, true);

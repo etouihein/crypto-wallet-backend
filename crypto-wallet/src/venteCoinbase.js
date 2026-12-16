@@ -57,10 +57,16 @@ function adresseValide(adresse, reseau) {
   return reseau === 'solana' ? ADRESSE_SOLANA_RE.test(adresse) : ADRESSE_EVM_RE.test(adresse);
 }
 
+// Statuts de la reference officielle (OfframpTransaction.status). CREATED =
+// vente creee, envoi pas encore fait ; EXPIRED = delai de 30 min depasse.
+// Avant le 16/12/2026, CREATED etait « inconnu » : l'app oubliait la vente
+// et l'ecran Envoyer n'etait jamais prepare.
 const STATUTS = {
+  TRANSACTION_STATUS_CREATED: 'a_envoyer',
   TRANSACTION_STATUS_STARTED: 'a_envoyer',
   TRANSACTION_STATUS_SUCCESS: 'terminee',
   TRANSACTION_STATUS_FAILED: 'echouee',
+  TRANSACTION_STATUS_EXPIRED: 'expiree',
 };
 
 // reponse : JSON de GET /onramp/v1/sell/user/{ref}/transactions (la plus
