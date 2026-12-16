@@ -4137,7 +4137,7 @@ function AppContent({ themeMode, changeTheme }) {
       destination: nftSendAddress,
       nft: selectedNft,
       walletAddr,
-      adressesConnues: [...recentAddresses.map(a => a.address), walletAddr],
+      adressesConnues: [...recentAddresses.map(a => a.address), ...addressBook.map(e => e?.address), walletAddr],
     });
     if (verif.erreur) {
       setNftSendError(verif.erreur);
@@ -4177,7 +4177,7 @@ function AppContent({ themeMode, changeTheme }) {
     } finally {
       setNftSendLoading(false);
     }
-  }, [selectedNft, nftSendAddress, unlockedPrivateKey, showToast, walletAddr, recentAddresses]);
+  }, [selectedNft, nftSendAddress, unlockedPrivateKey, showToast, walletAddr, recentAddresses, addressBook]);
 
   // Sur le web, l'app est limitée à 480px de large (webFrame) et centrée —
   // sans ça, les marges de chaque côté restent d'un blanc par défaut du
@@ -5827,6 +5827,7 @@ function AppContent({ themeMode, changeTheme }) {
     if (!forcePoison) {
       const knownAddrs = [
         ...recentAddresses.map(a => a.address),
+        ...addressBook.map(e => e?.address), // contacts du carnet (16/12/2026)
         walletAddr, solanaAddr, bitcoinAddr,
       ].filter(Boolean);
       const poisoned = looksLikePoisonedAddress(sendAddress, knownAddrs);
@@ -7795,7 +7796,7 @@ function AppContent({ themeMode, changeTheme }) {
             })()}
 
             {!!sendAddress && sendAddress.length >= 26 && (() => {
-              const poisonedMatch = looksLikePoisonedAddress(sendAddress, [...recentAddresses.map(a => a.address), walletAddr, solanaAddr, bitcoinAddr].filter(Boolean));
+              const poisonedMatch = looksLikePoisonedAddress(sendAddress, [...recentAddresses.map(a => a.address), ...addressBook.map(e => e?.address), walletAddr, solanaAddr, bitcoinAddr].filter(Boolean));
               if (poisonedMatch) {
                 return (
                   <View style={[st.warning_box, { marginTop: 12, borderColor: T.red }]}>
