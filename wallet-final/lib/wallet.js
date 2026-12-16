@@ -25,6 +25,10 @@ const bitcoin = require('bitcoinjs-lib');
 const { verifierLoyerSolana, verifierReserveStake } = require('./loyerSolana');
 
 const bip32 = BIP32Factory(bitcoinEcc);
+// Indispensable pour lire les adresses taproot (bc1p...) : sans cet appel,
+// bitcoinjs-lib les refuse TOUTES et l'app disait « Ce n'est pas une adresse
+// Bitcoin valide » pour une adresse correcte (jusqu'au 16/12/2026).
+bitcoin.initEccLib(bitcoinEcc);
 
 // Mêmes RPC publics que ceux utilisés par défaut côté backend
 // (crypto-wallet/src/routes/wallet.js) — gardés synchronisés à la main.
