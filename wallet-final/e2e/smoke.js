@@ -37,7 +37,7 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 // à m/44'/60'/0'/0/0.
 const TEST_MNEMONIC = 'test test test test test test test test test test test junk';
 const EXPECTED_ADDRESS_FRAGMENT = '0xf39F'; // début de l'adresse attendue
-const TEST_PIN = '123456';
+const { TEST_PIN, attendreFinPin } = require('./pinDeTest');
 
 let failures = 0;
 function check(label, condition) {
@@ -99,6 +99,7 @@ async function run() {
     await enterPin(page, TEST_PIN);
     await page.waitForTimeout(1200);
     await enterPin(page, TEST_PIN);
+    await attendreFinPin(page);
     await page.waitForTimeout(1200);
 
     // Confirmation de sauvegarde de la mnémonique, si l'écran apparaît.
@@ -232,7 +233,11 @@ async function run() {
     }
 
     console.log('6. Réglages : devise/réseau/langue en puces, changement de langue effectif');
-    await page.mouse.click(385, 33); // icône réglages, uniquement présente sur l'onglet Accueil
+    // Icône réglages, uniquement présente sur l'onglet Accueil (trouvée par son
+    // nom : un clic à une position fixe ratait dès que l'en-tête bougeait).
+    const reglagesBtn = page.locator('[aria-label="Paramètres"]');
+    check('icône Paramètres présente sur l\'accueil', await reglagesBtn.count() > 0);
+    if (await reglagesBtn.count()) await reglagesBtn.first().click();
     await page.waitForTimeout(600);
     const bodyFr = await page.evaluate(() => document.body.innerText);
     check('Réglages affiche "Paramètres"', bodyFr.includes('Paramètres'));

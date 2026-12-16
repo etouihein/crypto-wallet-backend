@@ -30,7 +30,7 @@ const { BENIGN_PATTERNS } = require('../lib/sentryNoise');
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 const BACKEND = 'crypto-wallet-backend-production-5c6c.up.railway.app';
-const TEST_PIN = '123456';
+const { TEST_PIN, attendreFinPin } = require('./pinDeTest');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let echecs = 0;
@@ -96,6 +96,7 @@ async function session(browser) {
   for (const ch of TEST_PIN) { await page.getByText(ch, { exact: true }).first().click(); await wait(150); }
   await wait(1200);
   for (const ch of TEST_PIN) { await page.getByText(ch, { exact: true }).first().click(); await wait(150); }
+  await attendreFinPin(page);
   await wait(3500);
   await page.getByText("Je l'ai notée en lieu sûr", { exact: false }).click({ timeout: 15000 }).catch(() => {});
   await wait(1200);
