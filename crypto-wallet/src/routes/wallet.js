@@ -1293,7 +1293,7 @@ function jetonValide(v) {
 
 router.get('/swap/cross-quote', devisLimiter, async (req, res) => {
   try {
-    const { fromNetwork, toNetwork, fromToken, toToken, fromAmount, fromAddress, toAddress } = req.query;
+    const { fromNetwork, toNetwork, fromToken, toToken, fromAmount, fromAddress, toAddress, slippageBps } = req.query;
     // Entree PROPRE seulement (24/11/2026) : « constructor », « __proto__ »
     // ou « toString » trouvaient avant une valeur heritee d'Object et la
     // demande partait chez LI.FI avec un reseau « undefined ».
@@ -1321,6 +1321,11 @@ router.get('/swap/cross-quote', devisLimiter, async (req, res) => {
     if (depart.id === arrivee.id && String(fromToken).toLowerCase() === String(toToken).toLowerCase()) {
       return res.status(400).json({ success: false, error: 'Choisis deux jetons différents.' });
     }
+    // Tolérance choisie dans l'app, en points de base (100 = 1 %), facultative :
+    // absente, LI.FI applique la sienne, comme avant (anciennes versions).
+    if (slippageBps !== undefined && (typeof slippageBps !== 'string' || !/^\d{1,4}$/.test(slippageBps) || Number(slippageBps) > 5000)) {
+      return res.status(400).json({ success: false, error: 'Tolérance de prix invalide.' });
+    }
 
     const base = {
       fromChain: String(depart.id),
@@ -1331,6 +1336,7 @@ router.get('/swap/cross-quote', devisLimiter, async (req, res) => {
       toAddress,
       fromAmount,
       integrator: LIFI_INTEGRATOR,
+      ...(slippageBps === undefined ? {} : { slippage: String(Number(slippageBps) / 10000) }),
     };
 
     const demander = async (avecCommission) => {

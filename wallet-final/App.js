@@ -6238,6 +6238,7 @@ function AppContent({ themeMode, changeTheme }) {
         fromNetwork: reseauDepart, toNetwork: reseauArrivee,
         fromToken: swapFrom, toToken: swapTo,
         fromAmount: montantUnites, fromAddress, toAddress,
+        slippageBps: String(swapSlippageBps),
       },
       headers: API_HEADERS,
       timeout: 30000,
@@ -6286,6 +6287,10 @@ function AppContent({ themeMode, changeTheme }) {
       fromSymbol: swapFrom, toSymbol: swapTo, fromAmount: swapAmt, toAmount,
       fromNetwork: reseauDepart, toNetwork: reseauArrivee, fromAddress, toAddress,
       requestedUnits: montantUnites,
+      // Minimum garanti par le devis (16/12/2026 : il n'etait pas affiche et
+      // la tolerance choisie n'etait pas transmise).
+      slippageBps: swapSlippageBps,
+      minBuyAmount: quote?.estimate?.toAmountMin ? ethers.utils.formatUnits(quote.estimate.toAmountMin, decimalesDuJeton(swapTo)) : null,
       largeAmount: ((parseFloat(swapAmt) || 0) * (tokens[swapFrom]?.price || 0)) >= swapSecurity.LARGE_SWAP_USD_HINT,
     });
   };

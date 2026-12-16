@@ -194,3 +194,28 @@ test('reseaux pieges (constructor, __proto__, toString...) : 400 clair, sans app
   });
   assert.equal(appels.length, 0, 'aucune demande ne part chez LI.FI');
 });
+
+test('tolerance de prix choisie dans l\'app : transmise a LI.FI (y compris au repli), sinon absente', async () => {
+  installerLifi({ refuserCommission: true });
+  await avecServeur(async (base) => {
+    for (const [bps, attendu] of [['50', '0.005'], ['100', '0.01'], ['200', '0.02']]) {
+      appels.length = 0;
+      assert.equal((await demander(base, { ...SOL_VERS_ETH, slippageBps: bps })).status, 200);
+      assert.deepEqual(appels.map((a) => a.slippage), [attendu, attendu]);
+    }
+    appels.length = 0;
+    assert.equal((await demander(base, SOL_VERS_ETH)).status, 200);
+    assert.equal(appels[0].slippage, undefined);
+  });
+});
+
+test('tolerance de prix invalide : 400, sans appel a LI.FI', async () => {
+  installerLifi();
+  await avecServeur(async (base) => {
+    appels.length = 0;
+    for (const bps of ['5001', '-1', '1.5', 'abc', '']) {
+      assert.equal((await demander(base, { ...SOL_VERS_ETH, slippageBps: bps })).status, 400, `slippageBps=${bps}`);
+    }
+    assert.equal(appels.length, 0);
+  });
+});
