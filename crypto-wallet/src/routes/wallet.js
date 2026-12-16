@@ -1402,6 +1402,36 @@ const ALCHEMY_NFT_SUBDOMAINS = {
   base: 'base-mainnet',
 };
 
+// Alchemy rend les NFT par pages de 100, avec une `pageKey` pour demander la
+// suite. Avant le 16/12/2026, seule la premiere page etait lue : au-dela de
+// 100 NFT (vite atteint avec les NFT publicitaires envoyes a tout le monde),
+// les autres n'apparaissaient nulle part dans la galerie. Au plus 5 pages
+// (500 NFT) et 20 s en tout : l'app abandonne au bout de 25 s.
+const NFT_PAGES_MAX = 5;
+const NFT_DELAI_TOTAL_MS = 20_000;
+
+// `debut` = avant la premiere page. Une page peut prendre UPSTREAM_TIMEOUT_MS :
+// on n'en demande plus quand elle risquerait de depasser le delai total.
+async function lireSuiteNft(url, premierePage, debut) {
+  const fin = debut + NFT_DELAI_TOTAL_MS - UPSTREAM_TIMEOUT_MS;
+  const nfts = [...(premierePage.ownedNfts || [])];
+  let cle = premierePage.pageKey;
+  for (let page = 2; cle && page <= NFT_PAGES_MAX && Date.now() < fin; page++) {
+    try {
+      const response = await upstreamFetch(`${url}&pageKey=${encodeURIComponent(cle)}`);
+      if (!response.ok) throw new Error(`Alchemy NFT HTTP ${response.status}`);
+      const data = await response.json();
+      nfts.push(...(data.ownedNfts || []));
+      cle = data.pageKey;
+    } catch (error) {
+      // Une suite illisible ne fait pas perdre les NFT deja recus.
+      console.warn('NFT : page suivante illisible :', erreurPourJournal(error));
+      break;
+    }
+  }
+  return nfts;
+}
+
 router.get('/nft/owned/:address', sensitiveLimiter, async (req, res) => {
   try {
     const apiKey = process.env.ALCHEMY_API_KEY;
@@ -1418,6 +1448,7 @@ router.get('/nft/owned/:address', sensitiveLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: `Galerie NFT non supportée sur ${requestedNetwork}.` });
     }
     const url = `https://${subdomain}.g.alchemy.com/v2/${apiKey}/getNFTs?owner=${address}&withMetadata=true`;
+    const debut = Date.now();
     const response = await upstreamFetch(url);
     // Alchemy répond parfois en texte brut (pas du JSON) sur certaines
     // erreurs — ex. 403 "XXX_MAINNET is not enabled for this app" — .json()
@@ -1435,7 +1466,7 @@ router.get('/nft/owned/:address', sensitiveLimiter, async (req, res) => {
           : (data?.message || 'Impossible de récupérer les NFT.'),
       });
     }
-    const nfts = (data.ownedNfts || [])
+    const nfts = (await lireSuiteNft(url, data, debut))
       .filter((n) => (n.id?.tokenMetadata?.tokenType || 'ERC721') === 'ERC721')
       .map((n) => ({
         contract: n.contract?.address,
