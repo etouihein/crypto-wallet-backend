@@ -57,6 +57,7 @@ import { preparerEchangeEvm } from './lib/echangeEvm';
 import * as phase7 from './lib/phase7';
 import * as top20Logos from './lib/top20Logos';
 import * as recurringBuy from './lib/recurringBuy';
+import { jetonsDuReseau, jetonsAVendre } from './lib/jetonsPaiement';
 import { messageRetourAchat } from './lib/retourAchat';
 import * as bridge from './lib/bridge';
 import { verifierDevisPont } from './lib/devisPont';
@@ -4819,6 +4820,9 @@ function AppContent({ themeMode, changeTheme }) {
     setSwapFrom(nativeSymbol);
     setSwapTo('USDT');
     setBuyToken(nativeSymbol);
+    // Vendre : le jeton et le montant de l'ancien reseau ne suivent pas.
+    setSellToken(jetonsAVendre(BUYABLE_TOKENS, network, nativeSymbol)[0]);
+    setSellAmount('');
   }, [network, nativeSymbol]);
 
   // Retour de Coinbase apres une vente : Coinbase attend que L'APP envoie les
@@ -9113,7 +9117,7 @@ function AppContent({ themeMode, changeTheme }) {
             <>
               <Text style={st.form_label}>Token</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 18 }}>
-                {[...(BUYABLE_TOKENS[network] || []), ...BUYABLE_TOKENS.solana, ...BUYABLE_TOKENS.bitcoin].map((sym) => {
+                {[...jetonsDuReseau(BUYABLE_TOKENS, network, nativeSymbol), ...BUYABLE_TOKENS.solana, ...BUYABLE_TOKENS.bitcoin].map((sym) => {
                   const tk = tokens[sym];
                   if (!tk) return null;
                   return (
@@ -11357,7 +11361,7 @@ function AppContent({ themeMode, changeTheme }) {
         <ScrollView style={{ flex: 1, padding: 16 }}>
           <Text style={st.form_label}>{t('buy_token_label')}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 18 }}>
-            {[...(BUYABLE_TOKENS[network] || []), ...BUYABLE_TOKENS.solana, ...BUYABLE_TOKENS.bitcoin].map((sym) => {
+            {[...jetonsDuReseau(BUYABLE_TOKENS, network, nativeSymbol), ...BUYABLE_TOKENS.solana, ...BUYABLE_TOKENS.bitcoin].map((sym) => {
               const t = tokens[sym];
               if (!t) return null;
               return (
@@ -11432,7 +11436,7 @@ function AppContent({ themeMode, changeTheme }) {
             <Text style={st.form_label}>Token</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 18 }}>
               {/* BTC/BSC exclus : la voie Coinbase Offramp ne les couvre pas encore. */}
-              {[...(network === 'bsc' ? [] : (BUYABLE_TOKENS[network] || [])), ...BUYABLE_TOKENS.solana].map((sym) => {
+              {jetonsAVendre(BUYABLE_TOKENS, network, nativeSymbol).map((sym) => {
                 const tk = tokens[sym];
                 if (!tk) return null;
                 return (
