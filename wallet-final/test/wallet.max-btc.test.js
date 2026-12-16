@@ -25,8 +25,8 @@ async function avecReseau(utxos, frais, fn) {
 test('MAX BTC : envoyable tel quel, tout le solde part moins les frais', async () => {
   const utxos = [{ txid: '11'.repeat(32), vout: 0, value: 150000 }, { txid: '22'.repeat(32), vout: 1, value: 50000 }];
   await avecReseau(utxos, 5, async () => {
-    const max = await localWallet.getBitcoinMaxSendable(MNEMONIC);
-    const fraisMax = Math.ceil((10 + 2 * 68 + 2 * 31) * 6);
+    const max = await localWallet.getBitcoinMaxSendable(MNEMONIC, DEST);
+    const fraisMax = Math.ceil((11 + 2 * 68 + 2 * 31) * 6);
     assert.equal(Math.round(max * 1e8), 200000 - fraisMax);
     const { rawTx } = await localWallet.signBitcoinTransferTx({ mnemonic: MNEMONIC, to: DEST, amountBtc: montantVersTexte(max, 8) });
     const tx = bitcoin.Transaction.fromHex(rawTx);
