@@ -16,8 +16,29 @@
 // secrets masques : chemin /v2/<cle> et /v3/<cle>, parametres api-key /
 // apikey / key / token / access_token, identifiants dans l'URL.
 
+// Adresse de noeud de n'importe quel fournisseur (PATCH-145) : la cle peut
+// etre un morceau du chemin (QuickNode, Ankr, Chainstack, GetBlock :
+// .../<cle>) ou un parametre au nom libre (dRPC : dkey=, x-api-key=...).
+// Dans une adresse, on masque donc tout morceau de chemin d'au moins 20
+// caracteres melant lettres et chiffres, et tout parametre dont le nom se
+// termine par key / secret / pass / password, ou vaut token, access_token,
+// auth..., sig, signature (sellToken=ETH reste lisible). Le nom du
+// fournisseur (l'hote) et les chemins courts restent lisibles.
+const ADRESSE = /\b(?:https?|wss?):\/\/[^\s"'<>`]+/gi;
+const MORCEAU_SECRET = /\/(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}(?=[/?#;&]|$)/g;
+const PARAMETRE = /([?&#;])([^=&\s?#;]+)=([^&\s#;]+)/g;
+const NOM_SECRET = /(?:key|secret|pass|password)$|^(?:access[-_]?)?token$|^auth|^sig(?:nature)?$/i;
+
+function masquerAdresse(adresse) {
+  return adresse
+    .replace(MORCEAU_SECRET, '/***')
+    .replace(PARAMETRE, (tout, sep, nom) => (NOM_SECRET.test(nom) ? `${sep}${nom}=***` : tout));
+}
+
 function masquerSecrets(texte) {
   return String(texte == null ? '' : texte)
+    .slice(0, 4000)
+    .replace(ADRESSE, masquerAdresse)
     .replace(/(\/v[0-9]\/)[A-Za-z0-9_-]{12,}/g, '$1***')
     .replace(/([?&](?:api[_-]?key|apikey|key|token|access[_-]?token|auth)=)[^&\s"'<>]+/gi, '$1***')
     .replace(/(https?:\/\/)[^\s"'@/]+@/gi, '$1***@')
