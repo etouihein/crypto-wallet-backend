@@ -17,6 +17,7 @@ const { FRONTEND_URL, isTrustedOrigin } = require('../config/allowedOrigins');
 const revenueHooks = require('../revenue/hooks');
 const { createHistorySources, PRIMARY_SOURCE: HISTORY_PRIMARY_SOURCE } = require('../history');
 const { creerCache } = require('../cacheMemoire');
+const { decoderEntites } = require('../texteFlux');
 // Journal sans cle API ni donnee personnelle (voir src/journal.js).
 const { erreurPourJournal, masquerSecrets } = require('../journal');
 const { nouvelleReferenceVente, referenceVenteValide, venteDepuisReponse } = require('../venteCoinbase');
@@ -926,10 +927,9 @@ async function fetchCryptoNews() {
 }
 
 async function fetchCryptoNewsUncached() {
-  const decodeEntities = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
   const pick = (block, tag) => {
     const m = block.match(new RegExp(`<${tag}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`));
-    return m ? decodeEntities(m[1].trim()) : '';
+    return m ? decoderEntites(m[1].trim()) : '';
   };
   // Phase 12 — couverture images élargie, dans cet ordre (url acceptée
   // n'importe où dans la balise, pas seulement en première position) :
@@ -952,7 +952,7 @@ async function fetchCryptoNewsUncached() {
       const m = body.match(/<img[^>]*?src="([^"]+)"/);
       return m ? m[1] : '';
     };
-    return decodeEntities(
+    return decoderEntites(
       tagUrl('media:content')
       || tagUrl('media:thumbnail')
       || (enclosureIsImage ? enclosureUrl : '')
