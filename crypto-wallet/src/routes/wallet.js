@@ -878,8 +878,25 @@ const NEWS_SOURCES = [
   { name: 'Le Monde Économie', category: 'economy', url: 'https://www.lemonde.fr/economie/rss_full.xml' },
 ];
 
+// Derniere liste NON VIDE d'actualites. Avant le 16/12/2026, si les 4 flux
+// echouaient au meme moment (coupure reseau de quelques secondes), la liste
+// vide etait gardee 5 minutes : l'ecran Actus restait vide pour tout le monde
+// alors que les flux remarchaient deja. Desormais on rend la derniere liste
+// connue (12 h au plus) et on reessaie au bout de 30 s.
+let dernieresActus = null; // { items, recuLe }
+const AGE_MAX_DERNIERES_ACTUS_MS = 12 * 60 * 60 * 1000;
+
 async function fetchCryptoNews() {
-  return cachedFetch('news', 5 * 60_000, fetchCryptoNewsUncached);
+  const { items } = await cachedFetch('news', ({ reussi }) => (reussi ? 5 * 60_000 : 30_000), async () => {
+    const recus = await fetchCryptoNewsUncached();
+    if (recus.length > 0) {
+      dernieresActus = { items: recus, recuLe: Date.now() };
+      return { items: recus, reussi: true };
+    }
+    const secours = dernieresActus && Date.now() - dernieresActus.recuLe < AGE_MAX_DERNIERES_ACTUS_MS;
+    return { items: secours ? dernieresActus.items : [], reussi: false };
+  });
+  return items;
 }
 
 async function fetchCryptoNewsUncached() {
