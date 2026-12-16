@@ -57,6 +57,7 @@ import * as top20Logos from './lib/top20Logos';
 import * as recurringBuy from './lib/recurringBuy';
 import { messageRetourAchat } from './lib/retourAchat';
 import * as bridge from './lib/bridge';
+import { verifierDevisPont } from './lib/devisPont';
 import * as defiPositions from './lib/defiPositions';
 import { refsAGarder, refsModifiees } from './lib/stakeRefs';
 import { alertesAtteintes } from './lib/alertesDeclenchement';
@@ -5688,6 +5689,22 @@ function AppContent({ themeMode, changeTheme }) {
       // de la chaîne de départ, sinon on ne signe pas.
       const bridgeCheck = swapSecurity.validateLifiEvmTx({ tx, fromChainId: bridge.CHAIN_IDS[bridgeFromNetwork], toChainId: null, expectedToChainId: null });
       if (!bridgeCheck.ok) throw new Error(`Devis de pont rejeté pour ta sécurité : ${bridgeCheck.errors.join(' ')}`);
+      // 10/12/2026 : le devis doit correspondre a ce qui est AFFICHE (reseaux,
+      // montant, adresse). Un devis arrive en retard apres un changement de
+      // reseau ou de montant etait signe tel quel.
+      let montantAffiche = null;
+      try { montantAffiche = ethers.utils.parseEther(bridgeAmount).toString(); } catch { /* refuse ci-dessous */ }
+      const ecarts = verifierDevisPont({
+        quote: bridgeQuote,
+        fromChainId: bridge.CHAIN_IDS[bridgeFromNetwork],
+        toChainId: bridge.CHAIN_IDS[bridgeToNetwork],
+        amountWei: montantAffiche,
+        walletAddr,
+      });
+      if (ecarts.length) {
+        setBridgeQuote(null);
+        throw new Error(`Devis de pont rejeté pour ta sécurité : ${ecarts.join(' ')} Demande une nouvelle route.`);
+      }
       const { rawTx } = await localWallet.signRawTx({
         privateKey: unlockedPrivateKey,
         to: tx.to,
