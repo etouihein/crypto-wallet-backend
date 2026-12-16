@@ -43,7 +43,9 @@ function erreurIncertaine(error) {
   if (error.code === 'SERVER_ERROR' && error.reason === 'missing response') return true;
   // ethers v5 : « bad response » = statut HTTP du noeud ; panne 5xx incertaine.
   if (error.code === 'SERVER_ERROR' && error.reason === 'bad response') return Number(error.status) >= 500;
-  return false;
+  // @solana/web3.js : une panne HTTP du noeud n'a ni code ni statut, seulement
+  // un message « 504 Gateway Timeout: ... » (16/12/2026). Meme regle : 5xx.
+  return typeof error.message === 'string' && /^5\d\d /.test(error.message);
 }
 
 // Reponse HTTP non-OK d'un service de diffusion (Blockstream).

@@ -335,7 +335,13 @@ async function buildCoinbaseOfframpUrl({ walletAddress, network, clientIp, amoun
 }
 
 const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
-const solanaConnection = new SolanaConnection(SOLANA_RPC_URL, 'confirmed');
+// Seul usage : diffuser une transaction signee. Meme delai que Bitcoin : sans
+// lui, un noeud muet laissait la requete ouverte sans fin (16/12/2026). Delai
+// depasse = envoi incertain (504), voir src/diffusionIncertaine.js.
+const solanaConnection = new SolanaConnection(SOLANA_RPC_URL, {
+  commitment: 'confirmed',
+  fetch: (url, options) => upstreamFetch(url, options, BROADCAST_TIMEOUT_MS),
+});
 
 const BLOCKSTREAM_API_URL = process.env.BLOCKSTREAM_API_URL || 'https://blockstream.info/api';
 
