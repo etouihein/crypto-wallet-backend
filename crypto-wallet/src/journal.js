@@ -24,8 +24,11 @@
 // termine par key / secret / pass / password, ou vaut token, access_token,
 // auth..., sig, signature (sellToken=ETH reste lisible). Le nom du
 // fournisseur (l'hote) et les chemins courts restent lisibles.
+// PATCH-166 : le morceau s'arrete au premier caractere qui n'en fait pas
+// partie. Avant, une cle suivie d'une virgule, d'une parenthese ou d'un point
+// (message d'erreur ou l'adresse n'est pas entre guillemets) restait en clair.
 const ADRESSE = /\b(?:https?|wss?):\/\/[^\s"'<>`]+/gi;
-const MORCEAU_SECRET = /\/(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}(?=[/?#;&]|$)/g;
+const MORCEAU_SECRET = /\/(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g;
 const PARAMETRE = /([?&#;])([^=&\s?#;]+)=([^&\s#;]+)/g;
 const NOM_SECRET = /(?:key|secret|pass|password)$|^(?:access[-_]?)?token$|^auth|^sig(?:nature)?$/i;
 

@@ -46,6 +46,15 @@ test('les adresses sans secret restent lisibles (diagnostic)', () => {
   assert.equal(masquerSecrets('Blockstream HTTP 400 : bad-txns-inputs-missingorspent'), 'Blockstream HTTP 400 : bad-txns-inputs-missingorspent');
 });
 
+test('cle suivie d une virgule, d une parenthese ou d un point : masquee aussi', () => {
+  const cle = 'abcdef0123456789abcdef0123456789';
+  for (const suite of [', code=TIMEOUT', ') sans reponse', '. Reessaie', ']', '}', ':443', '|', '*']) {
+    const t = masquerSecrets(`appel https://rpc.ankr.com/eth/${cle}${suite}`);
+    assert.ok(!t.includes(cle), `cle visible : ${t}`);
+    assert.ok(t.includes(`https://rpc.ankr.com/eth/***${suite}`), `la suite du message reste lisible : ${t}`);
+  }
+});
+
 test('cas deja couverts toujours masques (Alchemy, Infura, Helius, identifiants)', () => {
   const t = masquerSecrets('url="https://base-mainnet.g.alchemy.com/v2/CleAlchemyFactice0123456789" https://mainnet.helius-rpc.com/?api-key=abc123def456&y=1 https://user:motdepasse@rpc.exemple/ https://mainnet.infura.io/v3/0123456789abcdef0123');
   for (const secret of ['CleAlchemyFactice0123456789', 'abc123def456', 'motdepasse', '0123456789abcdef0123']) {
